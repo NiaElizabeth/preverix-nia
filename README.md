@@ -1,19 +1,22 @@
-﻿# PREVERIX Â· EspecificaciÃ³n del PMV (DÃ­a 2)
+# PREVERIX · Especificación del PMV (Día 2)
 
-- Estudiante: Nia Elizabeth Alvarez Calagua
-- Curso: Inteligencia Artificial Â· VI Ciclo Â· 2026-II Â· Universidad Nacional de CaÃ±ete (UNDC)
+- **Estudiante:** Nia Elizabeth Alvarez Calagua
+- **Curso:** Inteligencia Artificial · VI Ciclo · 2026-II · Universidad Nacional de Cañete (UNDC)
 
-PREVERIX es un motor de inteligencia comercial B2B para un proveedor de productos FRP/PRFV (rejillas, plataformas y tuberÃ­as) que busca identificar cargos y canales oficiales en Minera Las Bambas (R00) y conseguir su primera solicitud de cotizaciÃ³n formal (R01). Combina aplicaciÃ³n web en PHP y MySQL sobre XAMPP, salida estructurada en JSON con la API de Gemini, servidor MCP en Python de solo lectura y orquestaciÃ³n en n8n. Todo el sistema opera bajo reglas estrictas de evidencia, trazabilidad, vigencia y privacidad sin inventar datos ni contactar terceros.
+PREVERIX es un motor de inteligencia comercial B2B para un proveedor de productos FRP/PRFV (rejillas, plataformas y tuberías) que busca identificar un cargo pertinente o un canal oficial en Minera Las Bambas (R00) y recibir su primera solicitud formal de cotización (R01). El PMV conserva los seis componentes y el stack definidos en el documento oficial D0. Opera con evidencia trazable, vigencia y privacidad; no inventa información ni contacta a terceros.
 
-## Documentos del repositorio
+## Documentación
+
 - [Documento Base D0](docs/D0.pdf)
-- [ValidaciÃ³n y trazabilidad](docs/validacion.md)
+- [Validación y trazabilidad](docs/validacion.md)
 - [ADR-001: Cumplimiento de INV-1](docs/adr/ADR-001-cumplimiento-inv1-fuente-obligatoria.md)
 - [ADR-002: Servidor MCP de solo lectura](docs/adr/ADR-002-servidor-mcp-python-solo-lectura.md)
-- [Producto (product.md)](.kiro/steering/product.md)
-- [TecnologÃ­a (tech.md)](.kiro/steering/tech.md)
-- [Estructura (structure.md)](.kiro/steering/structure.md)
-- [Reglas e invariantes (reglas-preverix.md)](.kiro/steering/reglas-preverix.md)
-- [Requisitos (requirements.md)](.kiro/specs/preverix-pmv/requirements.md)
-- [DiseÃ±o (design.md)](.kiro/specs/preverix-pmv/design.md)
-- [Tareas (tasks.md)](.kiro/specs/preverix-pmv/tasks.md)
+- [Producto](.kiro/steering/product.md)
+- [Tecnología](.kiro/steering/tech.md)
+- [Estructura](.kiro/steering/structure.md)
+- [Reglas e invariantes](.kiro/steering/reglas-preverix.md)
+- [Requisitos](.kiro/specs/preverix-pmv/requirements.md)
+- [Diseño](.kiro/specs/preverix-pmv/design.md)
+- [Tareas](.kiro/specs/preverix-pmv/tasks.md)
+
+El repositorio contiene la documentación de especificación del PMV. Las tareas de implementación no se han ejecutado.

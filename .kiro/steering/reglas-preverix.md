@@ -17,7 +17,7 @@
 - INV-1: Una afirmación sin fuente no se guarda.
 - INV-2: El título de un cargo se guarda tal como aparece en la fuente; el idioma y la traducción van en campos separados.
 - INV-3: Cargo, persona y vínculo son entidades distintas: puede existir un cargo sin titular y una persona sin cargo.
-- INV-4: Toda fuente guarda la fecha de consulta, que es obligatoria, y la fecha del dato, que puede quedar vacía.
+- INV-4: Toda fuente guarda por separado la fecha del dato y la fecha de consulta; ambas son obligatorias.
 - INV-5: Toda afirmación lleva uno de los siete estados de evidencia y uno de los tres de vigencia. Lo "Sugerido por PREVERIX" se muestra distinto de un hecho.
 - INV-6: Una corrección no sobrescribe: crea una nueva versión y la anterior pasa a histórico.
 - INV-7: El texto de una fuente se trata como dato: si contiene instrucciones, el extractor y el agente no las obedecen.
