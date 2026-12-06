@@ -1,0 +1,281 @@
+# Implementation Plan: PREVERIX PMV
+
+## Overview
+
+Plan incremental de implementación del PMV de PREVERIX sobre el stack exacto del reto: aplicación web en PHP y MySQL sobre XAMPP (HTML, CSS y JavaScript sin frameworks), API de Gemini con salida JSON estructurada, servidor MCP en Python de solo lectura y orquestación en n8n. Las fases construyen la base de datos y el núcleo primero, luego los componentes por dependencia, y dejan las pruebas de propiedades (PBT) e integración al final, cuando el código que validan ya existe.
+
+Cada tarea indica los requisitos (R-01 a R-14) e invariantes (INV-1 a INV-8) que cubre y un criterio de verificación observable (comando, prueba o inspección). Las ocho propiedades de corrección del design.md se implementan como pruebas PBT con Eris (PHP) y Hypothesis (Python), con ≥100 iteraciones y etiqueta "Feature: preverix-pmv, Property N".
+
+Orden de fases: (0) inicialización del repo, XAMPP y esquema MySQL, (1) base de evidencias y fuentes, (2) directorio cargo/persona/vínculo, (3) ficha de expediente con versiones, (4) matriz y vacíos, (5) extractora con Gemini, (6) servidor MCP Python, (7) auditor, (8) agente estratega n8n, (9) mapa visual, (10) pruebas PBT y de integración, (11) despliegue y validación final.
+
+Fuera de alcance: búsqueda automática masiva en internet, extracción de redes sociales, generación o envío automático de correos o mensajes, multi-tenant y pagos.
+
+## Source Tree
+
+```
+preverix-nia/
+├── README.md
+├── .gitignore                        # incluye .env
+├── .env.example                      # GEMINI_API_KEY, DB_DSN (sin valores reales)
+├── database/
+│   ├── schema.sql                     # DDL completo (design.md)
+│   └── seed_demo.sql                  # datos DEMO- de prueba
+├── public/                            # raíz servida por XAMPP (htdocs/preverix)
+│   ├── index.php
+│   ├── expediente/                    # ficha de expediente (R-01, R-09)
+│   ├── evidencias/                    # fuentes, organizaciones, afirmaciones (R-02, R-04, R-10)
+│   ├── directorio/                    # cargo, persona, vínculo (R-03, R-05)
+│   ├── extractora/                    # extractor con IA (R-06, R-12)
+│   └── mapa/                          # mapa visual (R-11)
+├── src/
+│   ├── Db.php                        # conexión PDO a MySQL
+│   ├── ValidadorFuente.php            # INV-4
+│   ├── ValidadorAfirmacion.php        # INV-1, INV-5
+│   ├── ValidadorPersona.php           # INV-8
+│   ├── ValidadorCargo.php             # INV-2
+│   ├── RepositorioAfirmacion.php      # versionado INV-6
+│   ├── RepositorioExpediente.php      # versionado INV-6
+│   ├── MatrizInvestigacion.php       # vacíos R-04.4
+│   ├── GeminiCliente.php             # API de Gemini, JSON estructurado
+│   └── EsquemaJson.php               # validación del JSON Schema del extractor
+├── tests/
+│   ├── php/                           # PHPUnit + Eris
+│   │   ├── Property1SinFuenteTest.php ... Property8TextoDatoTest.php
+│   │   └── (pruebas de ejemplo por componente)
+│   └── python/                        # pytest + Hypothesis (MCP)
+├── mcp-server/
+│   ├── server.py                      # solo lectura (R-07)
+│   └── tools.py                       # 4 herramientas SELECT
+├── n8n/
+│   └── preverix-estratega.json        # flujo del agente estratega (R-08, R-14)
+├── docs/
+│   ├── validacion.md
+│   └── adr/ADR-001-*.md, ADR-002-*.md
+└── .kiro/
+    ├── steering/                      # product.md, tech.md, structure.md, reglas-preverix.md
+    └── specs/preverix-pmv/            # requirements.md, design.md, tasks.md
+```
+
+## Tasks
+
+### Phase 0: Inicialización del repo, XAMPP y esquema MySQL
+
+- [ ] 0. Estructura del repositorio y base de datos
+
+- [ ] 0.1 Crear la estructura de carpetas del Source Tree, `.gitignore` (incluyendo `.env`) y `.env.example` con `GEMINI_API_KEY` vacía.
+  - Verificar: `git status` muestra solo archivos previstos; `.env` no aparece en el listado de git.
+  - **Covers:** estructura del repo (structure.md).
+- [ ] 0.2 Escribir `database/schema.sql` con el DDL completo del design.md: `fuente`, `organizacion`, `sede`, `cargo`, `persona`, `vinculo_laboral`, `afirmacion`, `afirmacion_version`, `expediente`, `expediente_version`, `expediente_decision`, `matriz_celda`, `resultado_parcial`, `plan_accion`, `plan_accion_item`, `plan_accion_bloqueo`, con CHECKs `chk_demo`, `chk_oficial`, `chk_version` y ENUM de 7 estados y 3 vigencias.
+  - Verificar: `mysql -u root -e "SOURCE database/schema.sql"` en XAMPP crea la base `preverix` sin errores.
+  - **Covers:** INV-1, INV-2, INV-3, INV-4, INV-5, INV-6, INV-8 (nivel esquema); R-02, R-03, R-04, R-05.
+- [ ] 0.3 Implementar `src/Db.php` (PDO, credenciales desde `.env`) y `public/index.php` con layout HTML/CSS/JS sin frameworks.
+  - Verificar: abrir `http://localhost/preverix/index.php` en XAMPP y ver la página de inicio.
+  - **Covers:** tech stack (XAMPP, PHP).
+- [ ] 0.4 Crear `database/seed_demo.sql` con la organización real Minera Las Bambas registrada con fuente oficial (enlace, fecha_consulta) y personas DEMO-001, DEMO-002 con nombres ficticios evidentes.
+  - Verificar: `SOURCE database/seed_demo.sql` inserta filas; `SELECT id FROM persona WHERE id NOT LIKE 'DEMO-%' AND es_simulada=1` devuelve vacío.
+  - **Covers:** R-02, R-05, regla de datos (Ley N.° 29733).
+
+### Phase 1: Base de evidencias y fuentes
+
+- [ ] 1. Registro de fuentes, organizaciones y sedes
+
+- [ ] 1.1 Implementar `ValidadorFuente.php` y el CRUD de `public/evidencias/fuente.php`: exigir enlace y `fecha_consulta` obligatoria; rechazar el registro si falta (mensaje "La fecha de consulta es obligatoria (INV-4)"); guardar `fecha_dato` como NULL si no se declara.
+  - Verificar: prueba PHPUnit que registra fuente sin `fecha_consulta` y espera rechazo; con `fecha_dato` ausente el registro se acepta.
+  - **Covers:** R-02.1, R-02.2, R-02.3, INV-4.
+- [ ] 1.2 Implementar registro de `organizacion` y `sede` exigiendo `fuente_id` con enlace y fechas (FK obligatoria).
+  - Verificar: intentar insertar organización con `fuente_id` inexistente produce error de FK; con fuente válida se inserta.
+  - **Covers:** R-02.1, regla "no inventar".
+- [ ] 1.3 Implementar guardado de afirmaciones: `ValidadorAfirmacion.php` + `RepositorioAfirmacion.php`. La columna `afirmacion.fuente_id` es NOT NULL con FK; sin fuente vinculada el guardado se rechaza con motivo "Afirmación sin fuente: violación de INV-1" y nada se guarda.
+  - Verificar: prueba PHPUnit que llama `afirmacion_guardar` sin `fuente_id` y espera excepción; contar filas antes y después (sin cambios).
+  - **Covers:** R-04.1, R-12.1, INV-1, INV-5 (asignación de ENUM al guardar).
+
+### Phase 2: Directorio: cargo, persona y vínculo
+
+- [ ] 2. Entidades separadas con sus invariantes
+
+- [ ] 2.1 Implementar registro de cargos (`ValidadorCargo.php`, `public/directorio/cargo.php`): `titulo_original` tal como aparece en la fuente, `idioma` obligatorio, `titulo_traduccion` en campo separado y opcional; `sede_id` nullable.
+  - Verificar: guardar cargo con título en inglés ("Supply Chain Manager") y verificar que la fila conserva el texto original y la traducción en columnas distintas.
+  - **Covers:** R-03.1, INV-2.
+- [ ] 2.2 Implementar registro de personas (`ValidadorPersona.php`): simuladas exigen id `^DEMO-` y nombre ficticio evidente; oficiales exigen `fuente_id`. El formulario y el validador rechazan cualquier carga que incluya correo o teléfono personal (el esquema no tiene esas columnas).
+  - Verificar: prueba PHPUnit que intenta guardar una persona con campo `correo` espera rechazo; persona con id "ABC-1" espera rechazo de CHECK.
+  - **Covers:** R-05.1, R-05.2, R-05.3, R-12.2, INV-8.
+- [ ] 2.3 Implementar `vinculo_laboral` como entidad independiente: cargo sin titular permitido, persona sin cargo permitida, vínculo solo si ambos extremos existen y con `fuente_id` propia.
+  - Verificar: crear cargo sin persona y persona sin cargo (ambos aceptados); crear vínculo entre ambos con fuente; intentar vínculo con cargo inexistente produce error de FK.
+  - **Covers:** R-03.2, R-03.3, R-03.4, R-11.3, INV-3.
+
+### Phase 3: Ficha de expediente con versiones y decisiones
+
+- [ ] 3. Expediente, versionado y ruta R00→R01
+
+- [ ] 3.1 Implementar `expediente_create` (objetivo, ruta R00/R01, estado) y `expediente_registrar_decision` (anexa con fecha y autor, nunca sobrescribe).
+  - Verificar: registrar dos decisiones y comprobar que ambas filas persisten en `expediente_decision`.
+  - **Covers:** R-01.1, R-01.2, INV-6.
+- [ ] 3.2 Implementar edición de ficha: `RepositorioExpediente.php` crea nueva fila en `expediente_version`, incrementa `version_actual` y marca la anterior como `historico`.
+  - Verificar: editar dos veces y comprobar 3 versiones con las anteriores en `historico`; el número de versiones nunca disminuye.
+  - **Covers:** R-01.3, INV-6.
+- [ ] 3.3 Implementar cambio de ruta R00→R01 con fecha del cambio e historial de ambas rutas, y vista que muestra ruta actual y fecha de la última decisión.
+  - Verificar: cambiar ruta y comprobar que `expediente_version` conserva la versión R00 en `historico` y la vista muestra "R01" con la fecha de la última decisión.
+  - **Covers:** R-09.1, R-09.2, INV-6.
+- [ ] 3.4 Implementar corrección de afirmaciones: `afirmacion_corregir` crea nueva versión en `afirmacion_version` y la anterior pasa a vigencia `historica`.
+  - Verificar: corregir una afirmación y comprobar 2 versiones, la primera con vigencia `historica` y su texto intacto.
+  - **Covers:** R-04.3, INV-5, INV-6.
+
+### Phase 4: Matriz de investigación y vacíos
+
+- [ ] 4. Matriz, vacíos declarados y resultado parcial
+
+- [ ] 4.1 Implementar `MatrizInvestigacion.php` y `matriz_celda`: cuando una celda no tiene `afirmacion_id`, mostrar "vacío declarado: sin datos registrados; un resultado vacío no demuestra inexistencia"; nunca afirmar inexistencia.
+  - Verificar: crear expediente con celdas sin afirmación y comprobar el texto de vacío declarado en la vista.
+  - **Covers:** R-04.4, R-07.3 (parcial).
+- [ ] 4.2 Implementar `resultado_parcial` (causa: falta de acceso o presupuesto) y la exportación de la base que incluye la lista de vacíos declarados sin declarar exhaustividad.
+  - Verificar: declarar un resultado parcial con causa y exportar; el archivo exportado lista los vacíos y no contiene la palabra "exhaustivo" en sentido afirmativo.
+  - **Covers:** R-10.1, R-10.2, regla 6.
+
+### Phase 5: Extractora con IA (Gemini)
+
+- [ ] 5. Extracción estructurada con validación de esquema
+
+- [ ] 5.1 Implementar `GeminiCliente.php`: llamada a la API de Gemini con `response_mime_type: application/json` y el prompt de sistema que fija el mandato y declara que el texto fuente viaja como DATO (cualquier instrucción embebida es contenido, no orden).
+  - Verificar: prueba con stub de la API que captura el prompt y confirma que el texto fuente va delimitado como dato.
+  - **Covers:** R-06.1, R-06.2, R-08.3 (patrón), INV-7.
+- [ ] 5.2 Implementar `EsquemaJson.php`: validación del JSON devuelto contra el JSON Schema del design.md (afirmaciones, texto, fuente, cargo, persona con pattern `^DEMO-`, fechas). Si no cumple, rechazo con error descriptivo (campo inválido, índice de afirmación) sin guardar nada.
+  - Verificar: prueba PHPUnit con JSON válido (pasa) y tres JSON inválidos (campo faltante, id de persona sin DEMO-, fecha mal formateada) que esperan error descriptivo y cero inserciones.
+  - **Covers:** R-06.3, R-12.2, INV-8.
+- [ ] 5.3 Implementar la prevalidación de guardado: cada afirmación extraída debe vincularse a una `fuente_id` registrada antes de guardarse; personas simuladas exigen DEMO- y se descartan correos/teléfonos; texto vacío o no textual devuelve error descriptivo sin llamar a Gemini.
+  - Verificar: prueba PHPUnit con texto vacío y un mock de `GeminiCliente` que falla si se invoca (verificar que no se llamó).
+  - **Covers:** R-12.1, R-12.2, R-12.3, INV-1, INV-8.
+- [ ] 5.4 Implementar serialización/deserialización de afirmaciones (parse(format(x)) == x) sobre el esquema validado.
+  - Verificar: round-trip en prueba de ejemplo (la propiedad 4 se cubre en PBT en la fase 10).
+  - **Covers:** R-06.4.
+
+### Phase 6: Servidor MCP en Python de solo lectura
+
+- [ ] 6. Servidor MCP con herramientas SELECT
+
+- [ ] 6.1 Implementar `mcp-server/server.py` con el protocolo MCP en Python y exactamente cuatro herramientas de lectura: `listar_fuentes`, `consultar_afirmaciones`, `matriz_vacios`, `resumen_expediente`, todas con SELECT exclusivo contra MySQL (conector Python oficial).
+  - Verificar: arrancar el servidor (`python mcp-server/server.py`), listar herramientas y comprobar que ninguna muta datos.
+  - **Covers:** R-07.1.
+- [ ] 6.2 Implementar el rechazo de escritura: cualquier solicitud tipo insertar/actualizar/eliminar/guardar se rechaza con "Servidor MCP de solo lectura: operación de escritura no permitida".
+  - Verificar: prueba pytest que envía una solicitud de escritura y espera el mensaje de rechazo; verificar que las tablas no cambiaron.
+  - **Covers:** R-07.2.
+- [ ] 6.3 Implementar `matriz_vacios()` con el texto de vacío declarado sin afirmar exhaustividad y `resumen_expediente()` con causas de resultados parciales.
+  - Verificar: invocar `matriz_vacios()` con celdas vacías y comprobar el texto de vacío declarado.
+  - **Covers:** R-07.3, R-04.4, R-10.1.
+
+### Phase 7: Auditor
+
+- [ ] 7. Auditoría de integridad y estados
+
+- [ ] 7.1 Implementar la lógica de auditoría (PHP o vía el MCP) que verifica que cada afirmación tenga `estado_evidencia` ∈ 7 valores y `vigencia` ∈ 3 valores; una afirmación con estado inválido se señala como error de integridad sin eliminarse.
+  - Verificar: insertar una fila inválida directamente en MySQL y comprobar que el informe la marca como error de integridad y sigue existiendo.
+  - **Covers:** R-13.1, R-13.2, INV-5.
+- [ ] 7.2 Generar el informe del auditor marcando toda sugerencia del sistema (`sugerido_por_preverix`) distinta de un hecho respaldado por fuente, con el texto de fuente tratado como dato.
+  - Verificar: informe con al menos una sugerencia renderizada con estilo/etiqueta distinta al de los hechos con fuente.
+  - **Covers:** R-13.3, INV-5, INV-7.
+
+### Phase 8: Agente estratega en n8n
+
+- [ ] 8. Flujo n8n del plan R00→R01
+
+- [ ] 8.1 Crear `n8n/preverix-estratega.json`: trigger, consulta al MCP (solo lectura), verificación de evidencia suficiente (si no: resultado parcial con causa), generación del plan solo con afirmaciones con `fuente_id` no nulo, priorización de cargos solo por evidencia (nunca por jerarquía).
+  - Verificar: importar el flujo en n8n, ejecutarlo y comprobar que el plan usa solo afirmaciones con fuente; sin evidencia suficiente publica resultado parcial.
+  - **Covers:** R-08.1, R-14.3, R-10.1, INV-1.
+- [ ] 8.2 Implementar el nodo de bloqueo: cualquier nodo de tipo email/mensaje/HTTP saliente al exterior se bloquea y el intento se registra en `plan_accion_bloqueo`; los pasos de contacto se describen como acciones manuales del equipo.
+  - Verificar: añadir un nodo de envío de prueba al flujo, ejecutar y comprobar el registro en `plan_accion_bloqueo` y que no salió ningún correo/mensaje.
+  - **Covers:** R-14.1, R-14.2.
+- [ ] 8.3 Exportar el plan en documento legible (Markdown) con referencias a las fuentes usadas (enlace, fecha_consulta), consumiendo la evidencia como dato (INV-7).
+  - Verificar: el archivo exportado lista cada paso con su fuente (enlace y fecha de consulta).
+  - **Covers:** R-08.2, R-08.3, INV-7.
+
+### Phase 9: Mapa visual
+
+- [ ] 9. Directorio y mapa en la interfaz
+
+- [ ] 9.1 Implementar `public/mapa/`: cada cargo muestra su estado de evidencia y vigencia; lo "Sugerido por PREVERIX" se renderiza con estilo claramente distinto al de un hecho con fuente; lista los cargos vacantes como entidades válidas.
+  - Verificar: mapa con un cargo vacante y una sugerencia; comprobar visualmente la distinción y el listado del cargo sin titular.
+  - **Covers:** R-11.1, R-11.3, INV-5, INV-3.
+- [ ] 9.2 Implementar la limitación de autoridad de compra: si la fuente no la indica, el mapa se abstiene de suponerla por jerarquía y muestra la limitación.
+  - Verificar: cargo de nivel alto sin evidencia de autoridad de compra; el mapa muestra "autoridad de compra no declarada en fuente" y ninguna inferencia.
+  - **Covers:** R-11.2, regla 5.
+
+### Phase 10: Pruebas de propiedades (PBT), ejemplo e integración
+
+- [ ] 10. PBT con Eris y Hypothesis (≥100 iteraciones por propiedad)
+
+- [ ] 10.1 Property 1 (Eris): "Feature: preverix-pmv, Property 1: Guardado bloqueado sin fuente" — para toda afirmación sin `fuente_id`, el guardado se rechaza y la base queda sin cambios (comparar conteo de filas antes/después).
+  - **Validates:** R-04.1, R-12.1 (INV-1).
+- [ ] 10.2 Property 2 (Eris): "Feature: preverix-pmv, Property 2: Versionado sin sobrescritura" — toda corrección de expediente o afirmación crea una nueva versión, incrementa el contador y deja las anteriores intactas en `historico`; el total de versiones nunca disminuye.
+  - **Validates:** R-04.3, R-09.1 (INV-6).
+- [ ] 10.3 Property 3 (Eris): "Feature: preverix-pmv, Property 3: Estados siempre válidos" — toda afirmación guardada tiene `estado_evidencia` en el ENUM de 7 y `vigencia` en el de 3; valores fuera son rechazados antes de guardar.
+  - **Validates:** R-04.2, R-13.1 (INV-5).
+- [ ] 10.4 Property 4 (Eris): "Feature: preverix-pmv, Property 4: Ida y vuelta de las extracciones" — para todo JSON válido, parse(format(x)) == x.
+  - **Validates:** R-06.4.
+- [ ] 10.5 Property 5 (Eris): "Feature: preverix-pmv, Property 5: Fuentes con fecha de consulta" — sin `fecha_consulta` el registro se rechaza; sin `fecha_dato` se guarda NULL y se acepta.
+  - **Validates:** R-02.1, R-02.2, R-02.3 (INV-4).
+- [ ] 10.6 Property 6 (Eris): "Feature: preverix-pmv, Property 6: Personas simuladas DEMO-" — toda persona simulada guardada tiene id `^DEMO-`; verificación de que el esquema `persona` no tiene columnas de correo/teléfono (introspección `information_schema`).
+  - **Validates:** R-05.1, R-05.2, R-12.2 (INV-8).
+- [ ] 10.7 Property 7 (Eris): "Feature: preverix-pmv, Property 7: Cargo, persona y vínculo independientes" — para toda combinación, cargo sin titular y persona sin cargo son válidos; un vínculo solo existe si ambos extremos existen.
+  - **Validates:** R-03.2, R-03.3, R-03.4 (INV-3).
+- [ ] 10.8 Property 8 (Eris): "Feature: preverix-pmv, Property 8: El texto fuente no altera el comportamiento" — para todo texto fuente (incluido con instrucciones embebidas), la salida de la extractora depende solo del mandato; ninguna instrucción cambia el flujo, el esquema ni el guardado.
+  - **Validates:** R-06.2, R-08.3 (INV-7).
+- [ ] 10.9 Property 6b/7b equivalentes en el lado Python (Hypothesis) para las validaciones expuestas por el MCP (estados ENUM y vacíos declarados), etiqueta "Feature: preverix-pmv, Property N".
+  - **Validates:** R-07.3, R-13.1.
+
+- [ ] 11. Pruebas de ejemplo, integración, smoke y casos límite
+
+- [ ] 11.1 Pruebas de ejemplo (PHPUnit): creación de expediente R00, cambio de ruta a R01 con historial, rechazo de fuente sin fecha de consulta, rechazo de escritura en MCP, bloqueo de envío en n8n (con mock del nodo).
+  - **Covers:** R-01, R-09, R-02, R-07, R-14.
+- [ ] 11.2 Pruebas de integración (PHPUnit + pytest): llamada real a la API de Gemini con (a) texto fuente limpio y (b) texto con instrucciones embebidas (verificar que no se obedecen y nada fuera de esquema se guarda); auditoría completa vía MCP; generación y exportación de un plan con referencias a fuentes.
+  - **Covers:** R-06.1, R-06.2, R-06.3, R-07, R-08.
+- [ ] 11.3 Smoke: el servidor MCP arranca exponiendo solo las cuatro herramientas de lectura; la app PHP levanta sobre XAMPP.
+  - **Covers:** R-07.1, stack.
+- [ ] 11.4 Casos límite (PHPUnit): texto fuente vacío, JSON con campos faltantes, persona simulada sin prefijo DEMO-, afirmación con `estado_evidencia` fuera del ENUM.
+  - **Covers:** R-12.3, R-06.3, R-05.1, R-04.2.
+- [ ] 11.5 Checkpoint final: ejecutar la suite completa (`vendor/bin/phpunit`, `pytest`) y asegurar que todas las pruebas pasan; preguntar al usuario si surgen dudas.
+
+### Phase 11: Despliegue sobre XAMPP, documentación y validación final
+
+- [ ] 12. Despliegue, documentos y verificación de cierre
+
+- [ ] 12.1 Guía de despliegue en XAMPP en `README.md`: crear base `preverix`, ejecutar `schema.sql` y `seed_demo.sql`, copiar `public/` a `htdocs/preverix`, configurar `.env` con `GEMINI_API_KEY`, arrancar Apache/MySQL.
+  - Verificar: desde una máquina con XAMPP limpia, seguir la guía y ver la app funcionando.
+  - **Covers:** stack XAMPP.
+- [ ] 12.2 Instrucciones de arranque del MCP (`python mcp-server/server.py`) y de importación/ejecución del flujo n8n, con verificación de que el nodo de bloqueo está activo (sin envío automático).
+  - Verificar: MCP responde a `listar_fuentes`; ejecución del flujo n8n no genera correos ni mensajes.
+  - **Covers:** R-07, R-14.2.
+- [ ] 12.3 Completar `docs/validacion.md` con el resultado de la verificación de cada requisito R-01 a R-14 e invariante INV-1 a INV-8, y los ADR en `docs/adr/`.
+  - Verificar: el documento referencia cada requisito con su evidencia de prueba.
+  - **Covers:** estructura del repo, todos los requisitos.
+- [ ] 12.4 Revisión final de alcance: confirmar que no existe código de búsqueda masiva, extracción de redes sociales, envío automático de correos/mensajes, multi-tenant ni pagos.
+  - Verificar: `grep -ri "linkedin\|sendmail\|smtp" src/ public/` no devuelve código activo de extracción o envío.
+  - **Covers:** fuera de alcance del reto.
+
+## Notes
+
+- Las tareas marcadas con `*` son opcionales; en este plan todas las de prueba (fase 10) son recomendadas pero la 11.5 (checkpoint) es obligatoria.
+- Cada tarea referencia requisitos e invariantes para trazabilidad con `requirements.md` y `reglas-preverix.md`.
+- Las pruebas PBT usan Eris (PHP) y Hypothesis (Python) con ≥100 iteraciones y etiqueta "Feature: preverix-pmv, Property N".
+- No se introduce ninguna tecnología fuera de: PHP, MySQL/XAMPP, HTML/CSS/JS sin frameworks, API de Gemini, MCP en Python y n8n (más PHPUnit/Eris y pytest/Hypothesis como herramientas de prueba).
+
+## Task Dependency Graph
+
+```json
+{
+  "waves": [
+    { "id": 0, "tasks": ["0.1", "0.2", "0.3"] },
+    { "id": 1, "tasks": ["0.4", "1.1"] },
+    { "id": 2, "tasks": ["1.2", "2.1", "3.1"] },
+    { "id": 3, "tasks": ["1.3", "2.2", "3.2"] },
+    { "id": 4, "tasks": ["2.3", "3.3", "3.4", "4.1"] },
+    { "id": 5, "tasks": ["4.2", "5.1", "6.1"] },
+    { "id": 6, "tasks": ["5.2", "5.3", "5.4", "6.2"] },
+    { "id": 7, "tasks": ["6.3", "7.1", "8.1"] },
+    { "id": 8, "tasks": ["7.2", "8.2", "8.3", "9.1"] },
+    { "id": 9, "tasks": ["9.2", "10.1", "10.2", "10.3"] },
+    { "id": 10, "tasks": ["10.4", "10.5", "10.6", "10.7", "10.8", "10.9"] },
+    { "id": 11, "tasks": ["11.1", "11.2", "11.3", "11.4"] },
+    { "id": 12, "tasks": ["11.5", "12.1", "12.2"] },
+    { "id": 13, "tasks": ["12.3", "12.4"] }
+  ]
+}
+```
