@@ -10,9 +10,7 @@ Cada tarea indica los requisitos originales R-01 a R-08 o las ampliaciones R-09 
 
 - Definir cómo verificar «Confirmado por el cliente» para avanzar R00→R01 sin contacto prohibido ni falsear un estado.
 - Determinar cuáles de las nueve celdas serán consideradas críticas, si el D0 no las identifica individualmente.
-- Definir cómo representar «Vigencia pendiente» para fuentes con más de 24 meses entre `fecha_dato` y `fecha_consulta`, sin equipararlo arbitrariamente a uno de los tres valores ENUM.
 - Definir cómo relacionar afirmaciones que corroboran el mismo atributo y el criterio para distinguir fuentes independientes de republicaciones.
-- Resolver el contrato MCP: ADR-002 enumera cuatro herramientas, `design.md` propone cinco y este plan deja pendiente la lista definitiva.
 - Elegir, dentro del stack declarado, el mecanismo para entregar PDF y vista web.
 
 Las tareas que dependan de estas decisiones no deben ejecutarse hasta que el equipo las resuelva y actualice los documentos pertinentes.
@@ -76,9 +74,9 @@ preverix-nia/
 - [ ] 0.1 Crear la estructura de carpetas del Source Tree, `.gitignore` (incluyendo `.env`) y `.env.example` con `GEMINI_API_KEY` vacía.
   - Verificar: `git status` muestra solo archivos previstos; `.env` no aparece en el listado de git.
   - **Covers:** estructura del repo (structure.md).
-- [ ] 0.2 Escribir `database/schema.sql` con el DDL completo del design.md: `fuente`, `organizacion`, `sede`, `cargo`, `persona`, `vinculo`, `afirmacion`, `afirmacion_version`, `expediente`, `expediente_version`, `expediente_decision`, `celda_matriz` (incluye criticidad y estado de búsqueda planificada), `resultado_parcial`, `plan_accion`, `accion`, `accion_afirmacion`, `plan_accion_bloqueo`, con CHECKs `chk_demo`, `chk_publica`, `chk_version` y ENUM de 7 estados y 3 vigencias.
-  - Verificar: `mysql -u root -e "SOURCE database/schema.sql"` en XAMPP crea la base `preverix` sin errores.
-  - **Covers:** INV-1, INV-2, INV-3, INV-4, INV-5, INV-6, INV-8 (nivel esquema); R-01, R-02, R-05, R-06, R-07, R-10.
+- [x] 0.2 Crear `database/schema.sql` con las 17 tablas del design.md: `fuente`, `organizacion`, `sede`, `cargo`, `persona`, `vinculo`, `afirmacion`, `afirmacion_version`, `expediente`, `expediente_version`, `expediente_decision`, `celda_matriz` (incluye criticidad y estado de búsqueda planificada), `resultado_parcial`, `plan_accion`, `accion`, `accion_afirmacion`, `plan_accion_bloqueo`, con claves, 24 relaciones foráneas, restricciones, índices y los ENUM aprobados.
+  - Verificar: ejecutado dos veces en una base desechable de MariaDB 10.4.32/XAMPP; 17 tablas y 24 claves foráneas confirmadas. Probados snapshots/versionado, las nueve celdas, la etiqueta dinámica de R-13.5 y rechazos de CHECK, trigger e identificador DEMO-; la base temporal se eliminó.
+  - **Covers:** INV-1, INV-2, INV-3, INV-4, INV-5, INV-6, INV-8 (nivel esquema); R-01, R-02, R-06, R-07, R-10.
 - [ ] 0.3 Implementar `src/Db.php` (PDO, credenciales desde `.env`) y `public/index.php` con layout HTML/CSS/JS sin frameworks.
   - Verificar: abrir `http://localhost/preverix/index.php` en XAMPP y ver la página de inicio.
   - **Covers:** tech stack (XAMPP, PHP).
@@ -127,16 +125,19 @@ preverix-nia/
 - [ ] 3.3 Implementar cambio de ruta R00→R01 con fecha del cambio e historial de ambas rutas, y vista que muestra ruta actual y fecha de la última decisión.
   - Verificar: el cambio se bloquea si no se cumple el criterio R00→R01 del D0; al cumplirlo, `expediente_version` conserva R00 en `historico` y la vista muestra R01.
   - **Covers:** R-09.1, R-09.2, INV-6.
-- [ ] 3.4 Implementar corrección de afirmaciones: `afirmacion_corregir` crea nueva versión en `afirmacion_version` y la anterior pasa a vigencia `historica`.
-  - Verificar: corregir una afirmación y comprobar 2 versiones, la primera con vigencia `historica` y su texto intacto.
-  - **Covers:** R-10.3, INV-5, INV-6.
+- [ ] 3.4 Implementar corrección de afirmaciones: `afirmacion_corregir` crea nueva versión en `afirmacion_version` y archiva la anterior mediante `estado_version`, sin alterar su `vigencia` ni contenido.
+  - Verificar: corregir una afirmación y comprobar 2 versiones; la anterior tiene `estado_version='historico'` y conserva `vigencia` y texto.
+  - **Covers:** R-10.3, INV-6.
+- [ ] 3.5 Implementar `expediente_cobertura(expediente_id)`: mostrar cada celda de `celda_matriz` como pendiente, evidencia registrada o vacío declarado tras búsqueda completada, junto con su criticidad; señala vacíos críticos tras búsqueda planificada y muestra la causa del resultado parcial vigente.
+  - Verificar: al crear un expediente, las nueve celdas están pendientes; actualizar dos con evidencia y tres a vacío declarado tras búsqueda completada deja cuatro pendientes. La ficha muestra los tres estados y señala una celda crítica vacía; un resultado parcial conserva su causa.
+  - **Covers:** R-15.1, R-15.2, R-15.3, R-08.1, R-08.3, R-13.4.
 
 ### Phase 4: Matriz de investigación y vacíos
 
 - [ ] 4. Matriz, vacíos declarados y resultado parcial
 
-- [ ] 4.1 Implementar `MatrizInvestigacion.php` y `celda_matriz`: contrastar las nueve celdas del D0 contra afirmaciones vigentes; las celdas sin cobertura se muestran como vacíos declarados, nunca como inexistencia. Registrar criticidad y si la búsqueda planificada terminó.
-  - Verificar: crear un expediente con dos celdas cubiertas y comprobar que la auditoría enumera las otras siete como vacíos declarados; una celda crítica vacía tras una búsqueda planificada completada se incluye en el aviso al Agente Estratega.
+- [ ] 4.1 Implementar `MatrizInvestigacion.php` y `celda_matriz`: inicializar las nueve celdas del D0 como pendientes; pasar a evidencia registrada al vincular una afirmación o a vacío declarado solo después de completar la búsqueda planificada. Registrar criticidad y finalización de búsqueda.
+  - Verificar: crear un expediente y comprobar nueve celdas pendientes; registrar evidencia en una, declarar otra vacía solo con búsqueda completada y confirmar que las restantes siguen pendientes. Una celda crítica declarada vacía se incluye en el aviso al Agente Estratega.
   - **Covers:** R-08.1, R-08.2, R-08.3.
 - [ ] 4.2 Implementar `resultado_parcial` (causa: falta de acceso o presupuesto) y la exportación de la base que incluye la lista de vacíos declarados sin declarar exhaustividad.
   - Verificar: declarar un resultado parcial con causa y exportar; el archivo exportado lista los vacíos y no contiene la palabra "exhaustivo" en sentido afirmativo.
@@ -163,14 +164,14 @@ preverix-nia/
 
 - [ ] 6. Servidor MCP con herramientas SELECT
 
-- [ ] 6.1 Implementar `mcp-server/server.py` con el protocolo MCP en Python y las herramientas de lectura del contrato aprobado por el equipo, todas con SELECT exclusivo contra MySQL (conector Python oficial). Bloqueado hasta resolver la discrepancia entre ADR-002, tasks.md y design.md.
+- [ ] 6.1 Implementar `mcp-server/server.py` con el protocolo MCP en Python y las cinco herramientas de lectura definidas en ADR-002 y design.md (`listar_fuentes`, `consultar_afirmaciones`, `consultar_celdas_matriz`, `consultar_directorio`, `resumen_expediente`), todas con SELECT exclusivo contra MySQL (conector Python oficial).
   - Verificar: arrancar el servidor (`python mcp-server/server.py`), listar herramientas y comprobar que ninguna muta datos.
   - **Covers:** R-13.1.
 - [ ] 6.2 Implementar el rechazo de escritura: cualquier solicitud tipo insertar/actualizar/eliminar/guardar se rechaza con "Servidor MCP de solo lectura: operación de escritura no permitida".
   - Verificar: prueba pytest que envía una solicitud de escritura y espera el mensaje de rechazo; verificar que las tablas no cambiaron.
   - **Covers:** R-13.2.
-- [ ] 6.3 Implementar la consulta de matriz con el texto de vacío declarado sin afirmar exhaustividad y las celdas críticas vacías tras búsqueda planificada; `resumen_expediente()` devuelve causas de resultados parciales.
-  - Verificar: invocar el auditor sobre las nueve celdas; comprobar vacíos, aviso al Agente Estratega y resultado parcial cuando corresponda.
+- [ ] 6.3 Implementar la consulta de las nueve celdas diferenciando pendiente, evidencia registrada y vacío declarado tras búsqueda; `resumen_expediente()` devuelve causas de resultados parciales y el auditor nunca afirma exhaustividad.
+  - Verificar: invocar el auditor sobre un expediente nuevo y comprobar nueve pendientes; completar búsquedas selectivas, registrar evidencia y vacío declarado, verificar que estos estados se distinguen y que solo los vacíos críticos tras búsqueda se notifican al Agente Estratega.
   - **Covers:** R-08.1, R-08.2, R-08.3, R-13.4.
 
 ### Phase 7: Auditor
@@ -180,9 +181,9 @@ preverix-nia/
 - [ ] 7.1 Implementar la lógica de auditoría (PHP o vía el MCP) que verifica que cada afirmación tenga `estado_evidencia` ∈ 7 valores y `vigencia` ∈ 3 valores; una afirmación con estado inválido se señala como error de integridad sin eliminarse.
   - Verificar: insertar una fila inválida directamente en MySQL y comprobar que el informe la marca como error de integridad y sigue existiendo.
   - **Covers:** R-13.3, INV-5.
-- [ ] 7.2 Aplicar el umbral D0 de 24 meses entre `fecha_dato` y `fecha_consulta`, presentando «Vigencia pendiente» sin mapearlo al ENUM hasta que exista una decisión del equipo.
-  - Verificar: probar fechas a ambos lados del umbral; confirmar que la etiqueta se muestra y que el valor interno no se asigna hasta resolver el mapeo.
-  - **Covers:** R-13.5, R-06, INV-4.
+- [ ] 7.2 Implementar la etiqueta «Vigencia pendiente» según la regla ratificada: evaluada en cada consulta, se muestra si y solo si `CURRENT_DATE - fecha_dato > 24 meses`, junto al valor de vigencia almacenado, sin almacenamiento y sin modificar el ENUM (INV-5; la condición subsume la brecha de captura `fecha_consulta - fecha_dato` y cubre el envejecimiento posterior).
+  - Verificar: (a) fuente con `fecha_dato` 2024-05-01 y `fecha_consulta` 2026-12-01: la etiqueta aparece desde la primera consulta; (b) fuente con `fecha_dato` 2025-01-15 y `fecha_consulta` 2025-02-01: sin etiqueta al consultarse en 2025-06-01 y con etiqueta al consultarse en 2027-03-01; en ambos casos el valor interno de `vigencia` no cambia por presentar la etiqueta; una fila con `fecha_dato` NULL (carga directa) se señala como error de integridad sin etiqueta.
+  - **Covers:** R-13.5, R-06.2, INV-4, INV-5.
 - [ ] 7.3 Generar el informe del auditor marcando toda sugerencia del sistema (`sugerido_por_preverix`) distinta de un hecho respaldado por fuente, con el texto de fuente tratado como dato.
   - Verificar: informe con al menos una sugerencia renderizada con estilo/etiqueta distinta al de los hechos con fuente.
   - **Covers:** R-03.1, R-04.1, R-13.3, INV-5, INV-7.
@@ -200,6 +201,9 @@ preverix-nia/
 - [ ] 8.3 Presentar el reporte estructurado en PDF y vista web con referencias a las fuentes usadas, sin añadir tecnologías fuera del stack declarado.
   - Verificar: el reporte y la vista muestran los pasos y sus referencias a fuentes; no se ejecuta ningún envío automático.
   - **Covers:** R-14.4.
+- [ ] 8.4 Implementar la entrada del agente exclusivamente vía MCP: el flujo n8n obtiene expediente (`resumen_expediente`) y directorio (`consultar_directorio`) solo con las herramientas de lectura; cada paso del plan se emite con `pertinencia` y `confianza` como campos separados; ningún paso del plan declara ni simula una RFQ recibida.
+  - Verificar: importar y ejecutar el flujo con un mock del MCP que falla ante cualquier acceso directo a MySQL fuera de las herramientas de lectura; comprobar que el JSON del plan tiene `pertinencia` y `confianza` separados y ninguna mención de RFQ recibida.
+  - **Covers:** R-16.1, R-16.2, R-16.3, R-16.4, R-13.1, INV-1, INV-5.
 
 ### Phase 9: Mapa visual
 
@@ -263,7 +267,7 @@ preverix-nia/
 - [ ] 12.2 Instrucciones de arranque del MCP (`python mcp-server/server.py`) y de importación/ejecución del flujo n8n, con verificación de que el nodo de bloqueo está activo (sin envío automático).
   - Verificar: MCP responde a `listar_fuentes`; ejecución del flujo n8n no genera correos ni mensajes.
   - **Covers:** R-13, R-14.2.
-- [ ] 12.3 Completar `docs/validacion.md` con el resultado de la verificación de cada requisito original R-01 a R-08, cada ampliación R-09 a R-14 e invariante INV-1 a INV-8, y los ADR en `docs/adr/`.
+- [ ] 12.3 Completar `docs/validacion.md` con el resultado de la verificación de cada requisito original R-01 a R-08, cada ampliación R-09 a R-16 e invariante INV-1 a INV-8, y los ADR en `docs/adr/`.
   - Verificar: el documento referencia cada requisito con su evidencia de prueba.
   - **Covers:** estructura del repo, todos los requisitos.
 - [ ] 12.4 Revisión final de alcance: confirmar que no existe código de búsqueda masiva, extracción de redes sociales, envío automático de correos/mensajes, multi-tenant ni pagos.
@@ -286,11 +290,11 @@ preverix-nia/
     { "id": 1, "tasks": ["0.4", "1.1"] },
     { "id": 2, "tasks": ["1.2", "2.1", "3.1"] },
     { "id": 3, "tasks": ["1.3", "2.2", "3.2"] },
-    { "id": 4, "tasks": ["2.3", "3.3", "3.4", "4.1"] },
+    { "id": 4, "tasks": ["2.3", "3.3", "3.4", "3.5", "4.1"] },
     { "id": 5, "tasks": ["4.2", "5.1", "6.1"] },
     { "id": 6, "tasks": ["5.2", "5.3", "5.4", "6.2"] },
     { "id": 7, "tasks": ["6.3", "7.1", "8.1"] },
-    { "id": 8, "tasks": ["7.2", "8.2", "8.3", "9.1"] },
+    { "id": 8, "tasks": ["7.2", "8.2", "8.3", "8.4", "9.1"] },
     { "id": 9, "tasks": ["9.2", "10.1", "10.2", "10.3"] },
     { "id": 10, "tasks": ["10.4", "10.5", "10.6", "10.7", "10.8", "10.9", "10.10", "10.11"] },
     { "id": 11, "tasks": ["11.1", "11.2", "11.3", "11.4"] },

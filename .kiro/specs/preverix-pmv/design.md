@@ -79,22 +79,23 @@ flowchart TB
 
 ### Componente 1: Ficha de expediente (PHP)
 
-- `expediente_create(objetivo, ruta, estado)` → exige R00 o R01.
+- `expediente_create(cliente_organizacion_id, pais, oferta, objetivo, ruta, estado)` → registra el cliente, el país y la oferta junto con la ficha; exige R00 o R01.
 - `expediente_registrar_decision(expediente_id, autor, decision)` → anexa, nunca sobrescribe (INV-6).
 - `expediente_editar(...)` → crea nueva versión en `expediente_version`; la anterior pasa a `historico`.
 - `expediente_cambiar_ruta(expediente_id, nueva_ruta)` → registra fecha del cambio e historial; permite R00→R01 solo si hay al menos un cargo pertinente o canal oficial de proveedores «Confirmado por el cliente» y «Vigente con evidencia» (R-09.2).
+- `expediente_cobertura(expediente_id)` → devuelve para cada celda su estado (`pendiente`, `evidencia_registrada` o `vacio_declarado`) y criticidad; solo las celdas con búsqueda completada pueden quedar declaradas vacías; las críticas vacías tras la búsqueda planificada se señalan al Agente Estratega (R-08.3); incluye la causa del resultado parcial vigente (R-15.1–R-15.3, R-13.4).
 - Consulta: muestra ruta actual y fecha de la última decisión (R-09.3). El cambio no implica que se recibió una RFQ.
 
 ### Componente 2: Base de evidencias (MySQL + PHP)
 
-- `fuente_registrar(enlace, fecha_dato, fecha_consulta)` → rechaza si falta cualquiera de las dos fechas; conserva ambas sin sustituirlas (INV-4, R-06).
-- `afirmacion_guardar(sujeto, atributo, valor, texto_literal, fuente_id, estado_evidencia, vigencia, ...)` → FK `fuente_id` obligatoria (INV-1); `texto_literal` obligatorio; una inferencia sin cita se marca `sugerido_por_preverix` y no cuenta para cerrar R00 (R-01, R-04).
-- `afirmacion_corregir(afirmacion_id, ...)` → nueva versión en `afirmacion_version`; la anterior pasa a vigencia `historica` (INV-6).
+- `fuente_registrar(tipo_fuente, codigo_demo?, enlace?, fecha_dato, fecha_consulta)` → exige URL a fuentes oficiales y, para fuentes simuladas, un código único `DEMO-` sin URL; conserva ambas fechas (INV-4, R-06).
+- `afirmacion_guardar(sujeto, atributo, valor, texto_literal, fuente_id, estado_evidencia, vigencia, ...)` → FK `fuente_id` obligatoria y fuente oficial con URL; `texto_literal` obligatorio; una inferencia sin cita se marca `sugerido_por_preverix` y no cuenta para cerrar R00 (INV-1, R-01, R-04).
+- `afirmacion_corregir(afirmacion_id, ...)` → nueva versión en `afirmacion_version`; la versión anterior cambia `estado_version` a `historico`, sin alterar su `vigencia` de evidencia (INV-6).
 - Exportación de la base: incluye lista de vacíos declarados y nunca declara exhaustividad (R-08.2, R-08.4).
 
 ### Componente 3: Directorio y mapa (PHP)
 
-- `cargo_registrar(titulo_original, idioma, titulo_traduccion, sede_id?)` → título tal como aparece en la fuente (INV-2); el cargo no tiene persona embebida (INV-3, R-02).
+- `cargo_registrar(titulo_original, idioma, titulo_traduccion, familia?, nivel?, sede_id?)` → título tal como aparece en una fuente oficial; familia y nivel usan las categorías D0 o quedan sin clasificar (`NULL`) (INV-2, INV-3, R-02).
 - **Persona DEMO (ficticia)**: `persona_registrar_simulada(id 'DEMO-XXX', nombre_ficticio)` → identificador con prefijo `DEMO-` y nombre ficticio evidente; `fuente_id` no obligatoria (es inventada por el equipo para pruebas); sin columnas de correo ni teléfono (INV-8).
 - **Persona pública documentada**: `persona_registrar_publica(id 'PUB-XXX', nombre_publicado, fuente_id)` → solo para personas reales cuyo nombre aparece publicado en una fuente oficial permitida; identificador con prefijo `PUB-`, `nombre_publicado` tal como aparece en la fuente, `fuente_id` obligatoria (INV-1), `es_simulada = FALSE`; igualmente sin columnas de correo ni teléfono personal (INV-8, R-07).
 - `persona_registrar_oficial(nombre, fuente_id)` → alias legado de `persona_registrar_publica`; exige fuente oficial registrada (R-07.3).
@@ -224,9 +225,9 @@ El auditor evalúa las nueve celdas que resultan de cruzar estos niveles y famil
 
 Herramientas expuestas (solo lectura; SELECT exclusivamente):
 
-- `listar_fuentes(filtros?)` → fuentes registradas con enlace, `fecha_consulta`, `fecha_dato`.
+- `listar_fuentes(filtros?)` → fuentes registradas con `tipo_fuente`, `codigo_demo` cuando corresponda, URL y fechas; las DEMO no se presentan como fuentes oficiales.
 - `consultar_afirmaciones(filtros?)` → afirmaciones con `sujeto`, `atributo`, `valor`, `texto_literal`, estado de evidencia, vigencia, versión y fuente; las personas referidas se exponen con su tipo (`demo`/`publica`), identificador (`DEMO-`/`PUB-`) y, para las públicas, su fuente; nunca con datos de contacto (INV-8).
-- `consultar_celdas_matriz(expediente_id?)` → celdas de `celda_matriz` sin evidencia, declaradas como vacío, con texto "vacío declarado: sin datos registrados; un resultado vacío no demuestra inexistencia". Una celda crítica sin evidencia después de completar la búsqueda planificada se identifica para el Agente Estratega (R-08.3).
+- `consultar_celdas_matriz(expediente_id?)` → devuelve las nueve celdas y su estado: pendientes si la búsqueda no se ha completado, con evidencia si tienen afirmación vinculada, o vacío declarado si se completó la búsqueda sin evidencia. Un vacío no demuestra inexistencia. Una celda crítica vacía tras la búsqueda planificada se identifica para el Agente Estratega (R-08.3).
 - `consultar_directorio(filtros?)` → cargos, personas y vínculos (`vinculo`) con sus estados y fuentes.
 - `resumen_expediente(expediente_id?)` → ruta actual, estado, última decisión, causas de resultados parciales (R-13.1).
 
@@ -245,7 +246,11 @@ sequenceDiagram
     MCP->>MCP: verificar estado_evidencia ∈ 7 y vigencia ∈ 3 (INV-5)
     alt estado inválido
         MCP-->>AUD: señalada como error de integridad (sin eliminar)
-    else sin evidencia en celda
+    else evidencia vinculada
+        MCP-->>AUD: evidencia registrada
+    else búsqueda incompleta sin evidencia
+        MCP-->>AUD: pendiente de investigar
+    else búsqueda completada sin evidencia
         MCP-->>AUD: vacío declarado, sin afirmar exhaustividad
     end
     MCP-->>AUD: informe con sugerencias marcadas distintas de hechos (INV-5, INV-7)
@@ -304,7 +309,7 @@ Los tres componentes de IA comparten un contrato formal de entrada y salida. En 
 | `vinculo` | objeto | Opcional; `organizacion_id` y `persona_id` obligatorios, `cargo_id` opcional |
 **Reglas del contrato:** no produce afirmaciones ausentes del texto (la cita `texto_literal` es obligatoria); toda afirmación requiere fuente registrada (INV-1); el texto es dato y sus instrucciones no se obedecen (INV-7); el extractor JAMÁS clasifica como `demo` a una persona presente en el texto ni como `publica` a una persona simulada.
 
-**Ejemplos sintéticos:** los datos y URLs `.invalid` siguientes no describen a Minera Las Bambas ni representan fuentes reales.
+**Ejemplos sintéticos:** los datos y URLs `.invalid` siguientes no describen a Minera Las Bambas ni representan fuentes reales; son placeholders de documentación, no deben registrarse como fuentes oficiales. La verificación de que un dominio real pertenece a una fuente oficial requiere revisión humana.
 
 ```json
 {
@@ -313,7 +318,7 @@ Los tres componentes de IA comparten un contrato formal de entrada y salida. En 
 }
 ```
 
-**Ejemplo de salida:**
+**Ejemplo de salida (solo ilustrativo; datos DEMO no persistidos):**
 
 ```json
 {
@@ -365,10 +370,12 @@ Nota: el ejemplo no atribuye nombres ni vínculos a personas reales. Toda person
 
 | Campo | Tipo | Regla |
 |---|---|---|
-| `vacios[].celda` | string | Identificador de la celda sin evidencia |
+| `celdas[]` | array | Las nueve celdas, cada una con `estado_cobertura` y criticidad |
+| `pendientes[]` | array | Celdas sin evidencia cuya búsqueda aún no se completó |
+| `vacios[].celda` | string | Celda declarada vacía solo después de completar la búsqueda |
 | `vacios[].motivo` | string | Motivo del vacío (sin afirmar inexistencia) |
 | `vacios[].tarea_correctiva` | string | Tarea correctiva propuesta (manual) |
-| `celdas_criticas_sin_evidencia[]` | array | Celdas críticas sin evidencia tras búsqueda planificada; se comunican al Agente Estratega (R-08.3) |
+| `celdas_criticas_sin_evidencia[]` | array | Celdas críticas vacías tras búsqueda planificada; se comunican al Agente Estratega (R-08.3) |
 | `resultado_parcial_causa` | string\|null | Causa del resultado parcial (falta de acceso o presupuesto, R-13.4) |
 
 **Reglas del contrato:** NUNCA declara cobertura total ni afirma exhaustividad (R-08.4); un vacío no demuestra inexistencia (R-08.2); el servidor MCP es de solo lectura y rechaza escrituras (R-13.1, R-13.2); verifica estados de evidencia y vigencia válidos y marca sugerencias distintas de hechos (R-13.3); la evidencia consumida es dato (INV-7).
@@ -378,8 +385,9 @@ Nota: el ejemplo no atribuye nombres ni vínculos a personas reales. Toda person
 ```json
 {
   "celdas_matriz": [
-    { "id": 11, "expediente_id": 1, "dimension": "Gerencia", "celda": "Compras de bienes", "afirmacion_id": 41, "vacio_declarado": false, "es_critica": true, "busqueda_planificada_completada": true },
-    { "id": 12, "expediente_id": 1, "dimension": "Profesional", "celda": "Usuario técnico (Mantenimiento / Planta)", "afirmacion_id": null, "vacio_declarado": true, "es_critica": true, "busqueda_planificada_completada": true }
+    { "id": 11, "expediente_id": 1, "dimension": "Gerencia", "celda": "Compras de bienes", "afirmacion_id": 41, "estado_cobertura": "evidencia_registrada", "es_critica": true, "busqueda_planificada_completada": true },
+    { "id": 12, "expediente_id": 1, "dimension": "Profesional", "celda": "Usuario técnico (Mantenimiento / Planta)", "afirmacion_id": null, "estado_cobertura": "vacio_declarado", "es_critica": true, "busqueda_planificada_completada": true },
+    { "id": 13, "expediente_id": 1, "dimension": "Jefatura / Superintendencia", "celda": "Contratos", "afirmacion_id": null, "estado_cobertura": "pendiente", "es_critica": false, "busqueda_planificada_completada": false }
   ],
   "afirmaciones": [
     { "id": 41, "sujeto": "Empresa DEMO", "atributo": "canal_de_compras", "valor": "Cargo demostrativo de compras", "texto_literal": "Para compras de ejemplo, las solicitudes se canalizan mediante el cargo demostrativo de compras.", "estado_evidencia": "no_verificado", "vigencia": "indeterminada", "fuente_id": 3 }
@@ -391,14 +399,23 @@ Nota: el ejemplo no atribuye nombres ni vínculos a personas reales. Toda person
 
 ```json
 {
+  "celdas": [
+    { "celda": "Gerencia / Compras de bienes", "estado_cobertura": "evidencia_registrada" },
+    { "celda": "Profesional / Usuario técnico (Mantenimiento / Planta)", "estado_cobertura": "vacio_declarado" },
+    { "celda": "Jefatura / Superintendencia / Contratos", "estado_cobertura": "pendiente" }
+  ],
+  "pendientes": [
+    { "celda": "Jefatura / Superintendencia / Contratos" }
+  ],
   "vacios": [
     {
       "celda": "Profesional / Usuario técnico (Mantenimiento / Planta)",
+      "estado_cobertura": "vacio_declarado",
       "motivo": "vacío declarado: sin datos registrados; un resultado vacío no demuestra inexistencia",
       "tarea_correctiva": "Buscar manualmente una fuente permitida para esta celda y registrar el resultado con sus fechas"
     }
   ],
-  "celdas_criticas_sin_evidencia": ["autoridad_compras_sede"],
+  "celdas_criticas_sin_evidencia": ["Profesional / Usuario técnico (Mantenimiento / Planta)"],
   "resultado_parcial_causa": null
 }
 ```
@@ -418,8 +435,8 @@ Nota: el ejemplo no atribuye nombres ni vínculos a personas reales. Toda person
 
 | Campo | Tipo | Regla |
 |---|---|---|
-| `expediente` | objeto | Consultado vía MCP (`resumen_expediente`): ruta, estado, última decisión |
-| `directorio` | array | Consultado vía MCP (`consultar_directorio`): cargos, personas, vínculos con estados y fuentes |
+| `expediente` | objeto | Consultado vía MCP (`resumen_expediente`): ruta, estado, última decisión (R-16.1) |
+| `directorio` | array | Consultado vía MCP (`consultar_directorio`): cargos, personas, vínculos con estados y fuentes (R-16.1) |
 | `afirmaciones` | array | Evidencia y fuentes registradas que se evaluarán para el umbral mínimo de acción (R-14.1) |
 
 **Campos de salida (`pasos[]` del plan R00→R01):**
@@ -429,12 +446,12 @@ Nota: el ejemplo no atribuye nombres ni vínculos a personas reales. Toda person
 | `paso` | string | Acción MANUAL del equipo (R-14.2) |
 | `cargo_acudir` | string | Título del cargo (tal como aparece en la fuente, INV-2) |
 | `canal` | string | Canal oficial (registro, portal, procedimiento) |
-| `pertinencia` | string | Justificación del ajuste al objetivo (por QUÉ ese canal/cargo) |
-| `confianza` | string | QUÉ evidencia respalda el paso y su estado de evidencia (calidad de la evidencia) |
+| `pertinencia` | string | Justificación del ajuste al objetivo (por QUÉ ese canal/cargo) (R-16.2) |
+| `confianza` | string | QUÉ evidencia respalda el paso y su estado de evidencia (calidad de la evidencia) (R-16.2) |
 | `afirmaciones` | array | Dos o más afirmaciones referenciadas con sus fuentes, incluidas existencia en área de interés y relación funcional (R-14.1) |
 | `fuente` | objeto | Enlaces y fechas de las fuentes usadas (R-14.4) |
 
-**Reglas del contrato:** no inventa solicitudes de cotización (el plan propone pasos manuales; la RFQ la emite el cliente); presenta el contacto como acción manual y bloquea los envíos automáticos (R-14.2, R-14.3); solo usa afirmaciones con fuente y cumple el umbral mínimo de acción (INV-1, R-14.1); el texto y la evidencia consumidos son dato (INV-7, R-14.5); pertinencia y confianza son campos separados con significados distintos; nunca supone autoridad de compra por jerarquía (R-11.3).
+**Reglas del contrato:** no inventa solicitudes de cotización (el plan propone pasos manuales; la RFQ la emite el cliente) (R-16.3); presenta el contacto como acción manual y bloquea los envíos automáticos (R-14.2, R-14.3); solo usa afirmaciones con fuente y cumple el umbral mínimo de acción (INV-1, R-14.1); el texto y la evidencia consumidos son dato (INV-7, R-14.5); pertinencia y confianza son campos separados con significados distintos (R-16.2); nunca supone autoridad de compra por jerarquía (R-11.3).
 
 **Ejemplo de entrada:**
 
@@ -449,11 +466,11 @@ Nota: el ejemplo no atribuye nombres ni vínculos a personas reales. Toda person
     "resultado_parcial_causa": null
   },
   "directorio": [
-    { "tipo": "cargo", "id": 7, "titulo_original": "Cargo demostrativo de compras", "idioma": "es", "estado_evidencia": "no_verificado", "vigencia": "indeterminada", "fuente_enlace": "https://example.invalid/archivo-compras", "fuente_fecha_dato": "2026-11-29", "fuente_fecha_consulta": "2026-11-30" }
+    { "tipo": "cargo", "id": 7, "titulo_original": "Cargo demostrativo de compras", "idioma": "es", "estado_evidencia": "sugerido_por_preverix", "vigencia": "indeterminada", "tipo_fuente": "demo", "codigo_demo": "DEMO-FUENTE-001", "fuente_enlace": null, "fuente_fecha_dato": "2026-11-29", "fuente_fecha_consulta": "2026-11-30" }
   ],
   "afirmaciones": [
-    { "id": 40, "sujeto": "Empresa DEMO", "atributo": "cargo_en_area", "valor": "Cargo demostrativo de compras", "texto_literal": "La Empresa DEMO ubica el cargo demostrativo de compras dentro de su área de interés.", "estado_evidencia": "no_verificado", "vigencia": "indeterminada", "fuente_id": 3, "url_fuente": "https://example.invalid/archivo-compras", "fecha_dato": "2026-11-29", "fecha_consulta": "2026-11-30" },
-    { "id": 41, "sujeto": "Cargo demostrativo de compras", "atributo": "relación_con_compras", "valor": "canaliza solicitudes de cotización de ejemplo", "texto_literal": "Para compras de ejemplo, las solicitudes se canalizan mediante el cargo demostrativo de compras.", "estado_evidencia": "no_verificado", "vigencia": "indeterminada", "fuente_id": 3, "url_fuente": "https://example.invalid/archivo-compras", "fecha_dato": "2026-11-29", "fecha_consulta": "2026-11-30" }
+    { "id": 40, "sujeto": "Empresa DEMO", "atributo": "cargo_en_area", "valor": "Cargo demostrativo de compras", "texto_literal": "La Empresa DEMO ubica el cargo demostrativo de compras dentro de su área de interés.", "estado_evidencia": "sugerido_por_preverix", "vigencia": "indeterminada", "fuente_id": 3, "tipo_fuente": "demo", "codigo_demo": "DEMO-FUENTE-001", "url_fuente": null, "fecha_dato": "2026-11-29", "fecha_consulta": "2026-11-30" },
+    { "id": 41, "sujeto": "Cargo demostrativo de compras", "atributo": "relación_con_compras", "valor": "canaliza solicitudes de cotización de ejemplo", "texto_literal": "Para compras de ejemplo, las solicitudes se canalizan mediante el cargo demostrativo de compras.", "estado_evidencia": "sugerido_por_preverix", "vigencia": "indeterminada", "fuente_id": 3, "tipo_fuente": "demo", "codigo_demo": "DEMO-FUENTE-001", "url_fuente": null, "fecha_dato": "2026-11-29", "fecha_consulta": "2026-11-30" }
   ]
 }
 ```
@@ -471,13 +488,18 @@ Nota: el ejemplo no atribuye nombres ni vínculos a personas reales. Toda person
       "pertinencia": "Acción ilustrativa; no representa un canal real ni una recomendación para un cliente",
       "confianza": "Dos afirmaciones sintéticas, cada una vinculada a una fuente de ejemplo; no son evidencia real",
       "afirmaciones": [
-        { "afirmacion_id": 40, "tipo_respaldo": "existencia_area_interes", "fuente": { "enlace": "https://example.invalid/archivo-compras", "fecha_dato": "2026-11-29", "fecha_consulta": "2026-11-30" } },
-        { "afirmacion_id": 41, "tipo_respaldo": "relacion_compra", "fuente": { "enlace": "https://example.invalid/archivo-compras", "fecha_dato": "2026-11-29", "fecha_consulta": "2026-11-30" } }
+        { "afirmacion_id": 40, "tipo_respaldo": "existencia_area_interes", "fuente": { "tipo_fuente": "demo", "codigo_demo": "DEMO-FUENTE-001", "enlace": null, "fecha_dato": "2026-11-29", "fecha_consulta": "2026-11-30" } },
+        { "afirmacion_id": 41, "tipo_respaldo": "relacion_compra", "fuente": { "tipo_fuente": "demo", "codigo_demo": "DEMO-FUENTE-001", "enlace": null, "fecha_dato": "2026-11-29", "fecha_consulta": "2026-11-30" } }
       ]
     }
+  ],
+  "pendientes": [
+    { "celda": "Jefatura / Superintendencia / Contratos", "estado_cobertura": "pendiente" }
   ]
 }
 ```
+
+Las filas `Empresa DEMO` y `Cargo demostrativo` de este ejemplo no son afirmaciones ni acciones guardables: el esquema rechaza fuentes DEMO en `afirmacion` y solo admite afirmaciones con fuente oficial y URL. No se asignan enlaces ficticios a fuentes oficiales.
 
 **Trazabilidad del Contrato C:**
 
@@ -488,6 +510,7 @@ Nota: el ejemplo no atribuye nombres ni vínculos a personas reales. Toda person
 | Evidencia consumida como dato | R-14.5 | INV-7 |
 | Pasos manuales, sin envío automático, con bloqueo registrado | R-14.2, R-14.3 | — |
 | Priorización solo por evidencia, sin jerarquía supuesta | R-11.3 | — |
+| Entrada del agente vía MCP (expediente y directorio) y no simulación de RFQ | R-16.1, R-16.3 | — |
 
 ## Data Models
 
@@ -499,6 +522,7 @@ erDiagram
     EXPEDIENTE ||--o{ EXPEDIENTE_DECISION : registra
     EXPEDIENTE ||--o{ CELDA_MATRIZ : evalua
     EXPEDIENTE ||--o{ RESULTADO_PARCIAL : declara
+    ORGANIZACION ||--o{ EXPEDIENTE : cliente_de
     ORGANIZACION ||--o{ SEDE : tiene
     SEDE ||--o{ CARGO : aloja
     ORGANIZACION ||--o{ VINCULO : participa
@@ -509,6 +533,7 @@ erDiagram
     FUENTE ||--o{ CARGO : respalda
     FUENTE ||--o{ VINCULO : respalda
     FUENTE ||--o{ AFIRMACION : respalda
+    FUENTE ||--o{ AFIRMACION_VERSION : conserva_fuente
     AFIRMACION ||--o{ AFIRMACION_VERSION : versiona
     AFIRMACION ||--o{ CELDA_MATRIZ : llena
     PLAN_ACCION ||--o{ ACCION : contiene
@@ -518,6 +543,9 @@ erDiagram
 
     EXPEDIENTE {
         int id PK
+        int cliente_organizacion_id FK
+        varchar pais
+        varchar oferta
         varchar objetivo
         enum ruta R00 R01
         enum estado
@@ -526,7 +554,13 @@ erDiagram
     EXPEDIENTE_VERSION {
         int id PK
         int expediente_id FK
-        text contenido
+        int numero_version
+        int cliente_organizacion_id FK
+        varchar pais
+        varchar oferta
+        text objetivo
+        enum ruta R00 R01
+        enum estado_expediente
         enum estado_version vigente historico
         datetime creada_en
     }
@@ -539,7 +573,11 @@ erDiagram
     }
     ORGANIZACION {
         int id PK
-        varchar nombre
+        varchar razon_social
+        varchar nombre_comercial
+        varchar alias_espanol
+        varchar alias_ingles
+        varchar dominio_oficial
         int fuente_id FK
     }
     SEDE {
@@ -550,6 +588,8 @@ erDiagram
     }
     FUENTE {
         int id PK
+        enum tipo_fuente oficial demo
+        varchar codigo_demo "DEMO- para fuentes simuladas"
         varchar enlace
         date fecha_consulta
         date fecha_dato "obligatoria"
@@ -559,6 +599,8 @@ erDiagram
         varchar titulo_original "tal como aparece en la fuente INV-2"
         varchar idioma
         varchar titulo_traduccion
+        enum familia "categorias funcionales D0"
+        enum nivel "niveles funcionales D0"
         int sede_id FK "nullable"
         int fuente_id FK
     }
@@ -593,9 +635,15 @@ erDiagram
     AFIRMACION_VERSION {
         int id PK
         int afirmacion_id FK
-        text texto
+        int numero_version
+        int fuente_id FK
+        varchar sujeto
+        varchar atributo
+        varchar valor
+        text texto_literal
         enum estado_evidencia
         enum vigencia
+        enum estado_version vigente historico
         datetime creada_en
     }
     CELDA_MATRIZ {
@@ -604,7 +652,7 @@ erDiagram
         varchar dimension
         varchar celda
         int afirmacion_id FK "nullable"
-        boolean vacio_declarado
+        enum estado_cobertura "pendiente evidencia_registrada vacio_declarado"
         boolean es_critica
         boolean busqueda_planificada_completada
     }
@@ -648,14 +696,32 @@ erDiagram
 ```sql
 CREATE TABLE fuente (
   id INT AUTO_INCREMENT PRIMARY KEY,
-  enlace VARCHAR(2048) NOT NULL,
+  tipo_fuente ENUM('oficial','demo') NOT NULL,
+  codigo_demo VARCHAR(64) NULL UNIQUE,
+  enlace VARCHAR(2048) NULL,
   fecha_consulta DATE NOT NULL,           -- INV-4: obligatoria
-  fecha_dato DATE NOT NULL               -- INV-4: obligatoria y distinta
+  fecha_dato DATE NOT NULL,               -- INV-4: obligatoria y distinta
+  CONSTRAINT chk_fuente_url CHECK (
+    enlace IS NULL OR enlace REGEXP '^https?://[^[:space:]]+$'
+  ),
+  CONSTRAINT chk_fuente_tipo CHECK (
+    (tipo_fuente = 'oficial' AND enlace IS NOT NULL AND codigo_demo IS NULL)
+    OR (tipo_fuente = 'demo' AND enlace IS NULL AND codigo_demo IS NOT NULL
+        AND BINARY LEFT(codigo_demo, 5) = BINARY 'DEMO-'
+        AND CHAR_LENGTH(TRIM(codigo_demo)) > 5)
+  ),
+  CONSTRAINT chk_fuente_fechas CHECK (
+    fecha_dato <> '0000-00-00' AND fecha_consulta <> '0000-00-00'
+  )
 );
 
 CREATE TABLE organizacion (
   id INT AUTO_INCREMENT PRIMARY KEY,
-  nombre VARCHAR(255) NOT NULL,
+  razon_social VARCHAR(255) NOT NULL,
+  nombre_comercial VARCHAR(255) NULL,
+  alias_espanol VARCHAR(255) NULL,
+  alias_ingles VARCHAR(255) NULL,
+  dominio_oficial VARCHAR(253) NULL,
   fuente_id INT NOT NULL,
   FOREIGN KEY (fuente_id) REFERENCES fuente(id)
 );
@@ -674,6 +740,9 @@ CREATE TABLE cargo (
   titulo_original VARCHAR(500) NOT NULL,  -- INV-2: tal cual en la fuente
   idioma VARCHAR(50) NOT NULL,
   titulo_traduccion VARCHAR(500) NULL,    -- INV-2: campo separado
+  familia ENUM('Compras de bienes','Contratos',
+               'Usuario técnico (Mantenimiento / Planta)') NULL,
+  nivel ENUM('Gerencia','Jefatura / Superintendencia','Profesional') NULL,
   sede_id INT NULL,                      -- INV-3: cargo puede no depender aún de sede
   fuente_id INT NOT NULL,
   FOREIGN KEY (sede_id) REFERENCES sede(id),
@@ -688,8 +757,25 @@ CREATE TABLE persona (
   nombre_ficticio VARCHAR(255) NULL,    -- obligatorio solo si es_simulada = TRUE
   nombre_publicado VARCHAR(255) NULL,   -- obligatorio solo si es_simulada = FALSE; tal como aparece en la fuente
   fuente_id INT NULL,                   -- obligatorio solo si es_simulada = FALSE (persona pública)
-  CONSTRAINT chk_demo CHECK (es_simulada = FALSE OR (id LIKE 'DEMO-%' AND nombre_ficticio IS NOT NULL)),
-  CONSTRAINT chk_publica CHECK (es_simulada = TRUE OR (id LIKE 'PUB-%' AND nombre_publicado IS NOT NULL AND fuente_id IS NOT NULL)),
+  CONSTRAINT chk_demo CHECK (
+    es_simulada = FALSE
+    OR (
+      BINARY LEFT(id, 5) = BINARY 'DEMO-'
+      AND nombre_ficticio IS NOT NULL
+      AND CHAR_LENGTH(TRIM(nombre_ficticio)) > 0
+      AND nombre_publicado IS NULL
+    )
+  ),
+  CONSTRAINT chk_publica CHECK (
+    es_simulada = TRUE
+    OR (
+      BINARY LEFT(id, 4) = BINARY 'PUB-'
+      AND nombre_publicado IS NOT NULL
+      AND CHAR_LENGTH(TRIM(nombre_publicado)) > 0
+      AND nombre_ficticio IS NULL
+      AND fuente_id IS NOT NULL
+    )
+  ),
   FOREIGN KEY (fuente_id) REFERENCES fuente(id)
 );
 
@@ -721,36 +807,56 @@ CREATE TABLE afirmacion (
   vigencia ENUM('vigente','historica','indeterminada') NOT NULL DEFAULT 'indeterminada',
   version_actual INT NOT NULL DEFAULT 1,
   FOREIGN KEY (fuente_id) REFERENCES fuente(id),
-  CONSTRAINT chk_version CHECK (version_actual >= 1)
+  CONSTRAINT chk_version CHECK (version_actual >= 1),
+  CONSTRAINT chk_afirmacion_contenido CHECK (
+    CHAR_LENGTH(TRIM(sujeto)) > 0
+    AND CHAR_LENGTH(TRIM(atributo)) > 0
+    AND CHAR_LENGTH(TRIM(valor)) > 0
+    AND CHAR_LENGTH(TRIM(texto_literal)) > 0
+  )
 );
 
 CREATE TABLE afirmacion_version (
   id INT AUTO_INCREMENT PRIMARY KEY,
   afirmacion_id INT NOT NULL,
   numero_version INT NOT NULL,
-  texto TEXT NOT NULL,
+  fuente_id INT NOT NULL,
+  sujeto VARCHAR(500) NOT NULL,
+  atributo VARCHAR(500) NOT NULL,
+  valor VARCHAR(1000) NOT NULL,
+  texto_literal TEXT NOT NULL,
   estado_evidencia ENUM('verificado_oficial','corroborado','no_verificado',
                         'sugerido_por_preverix','parcial','historico','sin_evidencia') NOT NULL,
   vigencia ENUM('vigente','historica','indeterminada') NOT NULL,
+  estado_version ENUM('vigente','historico') NOT NULL,
   creada_en DATETIME NOT NULL,
   FOREIGN KEY (afirmacion_id) REFERENCES afirmacion(id),
+  FOREIGN KEY (fuente_id) REFERENCES fuente(id),
   UNIQUE KEY uq_version (afirmacion_id, numero_version)
 );
 
 CREATE TABLE expediente (
   id INT AUTO_INCREMENT PRIMARY KEY,
+  cliente_organizacion_id INT NOT NULL,
+  pais VARCHAR(100) NOT NULL,
+  oferta VARCHAR(500) NOT NULL,
   objetivo TEXT NOT NULL,
   ruta ENUM('R00','R01') NOT NULL,
   estado ENUM('activo','pausado','cerrado') NOT NULL DEFAULT 'activo',
-  version_actual INT NOT NULL DEFAULT 1
+  version_actual INT NOT NULL DEFAULT 1,
+  FOREIGN KEY (cliente_organizacion_id) REFERENCES organizacion(id)
 );
 
 CREATE TABLE expediente_version (
   id INT AUTO_INCREMENT PRIMARY KEY,
   expediente_id INT NOT NULL,
   numero_version INT NOT NULL,
+  cliente_organizacion_id INT NOT NULL,
+  pais VARCHAR(100) NOT NULL,
+  oferta VARCHAR(500) NOT NULL,
   objetivo TEXT NOT NULL,
   ruta ENUM('R00','R01') NOT NULL,
+  estado_expediente ENUM('activo','pausado','cerrado') NOT NULL,
   estado_version ENUM('vigente','historico') NOT NULL,
   creada_en DATETIME NOT NULL,
   FOREIGN KEY (expediente_id) REFERENCES expediente(id)
@@ -770,10 +876,27 @@ CREATE TABLE celda_matriz (
   expediente_id INT NOT NULL,
   dimension VARCHAR(100) NOT NULL,
   celda VARCHAR(255) NOT NULL,
-  afirmacion_id INT NULL,                -- NULL = vacío declarado (R-10.3)
-  vacio_declarado BOOLEAN NOT NULL DEFAULT FALSE,
+  afirmacion_id INT NULL,
+  estado_cobertura ENUM('pendiente','evidencia_registrada','vacio_declarado')
+    NOT NULL DEFAULT 'pendiente',
   es_critica BOOLEAN NOT NULL DEFAULT FALSE,
   busqueda_planificada_completada BOOLEAN NOT NULL DEFAULT FALSE,
+  CONSTRAINT chk_celda_matriz_dimension CHECK (
+    dimension IN ('Gerencia','Jefatura / Superintendencia','Profesional')
+  ),
+  CONSTRAINT chk_celda_matriz_familia CHECK (
+    celda IN ('Compras de bienes','Contratos','Usuario técnico (Mantenimiento / Planta)')
+  ),
+  CONSTRAINT chk_celda_matriz_cobertura CHECK (
+    (estado_cobertura = 'pendiente'
+      AND afirmacion_id IS NULL
+      AND busqueda_planificada_completada = FALSE)
+    OR (estado_cobertura = 'evidencia_registrada'
+      AND afirmacion_id IS NOT NULL)
+    OR (estado_cobertura = 'vacio_declarado'
+      AND afirmacion_id IS NULL
+      AND busqueda_planificada_completada = TRUE)
+  ),
   FOREIGN KEY (expediente_id) REFERENCES expediente(id),
   FOREIGN KEY (afirmacion_id) REFERENCES afirmacion(id)
 );
@@ -828,6 +951,16 @@ CREATE TABLE plan_accion_bloqueo (
 );
 ```
 
+El DDL implementable en `database/schema.sql` conserva snapshots completos de las afirmaciones y del expediente en las tablas de versión. `estado_version` distingue el ciclo de vida de una versión de `vigencia`, que conserva el estado temporal de la evidencia. Triggers generan la versión vigente al insertar, incrementan `version_actual` solo cuando cambia el contenido, archivan la versión anterior y anexan la siguiente dentro de la misma operación. Los triggers también verifican que las instantáneas coincidan con el registro padre, impiden crear números inconsistentes, no permiten archivar la versión actual y bloquean la modificación o eliminación del contenido histórico. Las decisiones también son de solo adición. Al insertar un expediente se crean sus nueve celdas (tres dimensiones por tres familias) en estado `pendiente`; solo se marca `vacio_declarado` si la búsqueda está completada, y la evidencia registrada requiere una afirmación vinculada.
+
+Las fuentes distinguen `oficial` y `demo`: las oficiales requieren URL; las DEMO requieren un `codigo_demo` único con prefijo `DEMO-` y no admiten URL. Los registros de organizaciones, sedes, cargos, vínculos y personas públicas exigen fuente oficial. Las afirmaciones solo admiten fuentes oficiales con URL; una fuente DEMO no puede respaldar una afirmación. La vista también expone el tipo y el código de la fuente. El contenido de las fuentes no se edita; una corrección se registra como fuente nueva para preservar la referencia histórica. La etiqueta `oficial` y la sintaxis URL no verifican la propiedad del dominio: su autenticidad requiere revisión humana. El esquema no inventa enlaces ni registros.
+
+La ficha del expediente referencia el cliente mediante `cliente_organizacion_id` y guarda país y oferta; estos tres datos forman parte de cada snapshot de versión. Los campos `familia` y `nivel` de cargo usan exclusivamente las categorías de D0; `NULL` significa clasificación aún no documentada y evita inferirla a partir del título.
+
+La vista `vista_afirmacion_vigencia` calcula la etiqueta «Vigencia pendiente» al consultar, con `CURRENT_DATE > DATE_ADD(fecha_dato, INTERVAL 24 MONTH)`. La etiqueta es derivada y no se almacena como columna o estado.
+
+**Compatibilidad:** los `CHECK` usados aquí requieren MySQL 8.0.16 o posterior para ser aplicados. Triggers, `SIGNAL`, vistas, `ENUM`, claves foráneas e InnoDB tienen requisitos anteriores y no elevan ese mínimo. El servidor disponible en el XAMPP de desarrollo es MariaDB 10.4.32, no MySQL; la ejecución allí no demuestra compatibilidad con todas las distribuciones XAMPP ni sustituye una prueba en MySQL 8.0.16+.
+
 Cada acción del plan solo se considera accionable si `accion_afirmacion` contiene al menos una afirmación del tipo `existencia_area_interes` y otra de uno de los tipos `relacion_compra`, `relacion_especificacion_tecnica` o `relacion_recepcion`. Ambas afirmaciones requieren su propia fuente registrada (R-01, R-14.1).
 
 ### ENUM: siete estados de evidencia y tres de vigencia
@@ -841,10 +974,10 @@ Cada acción del plan solo se considera accionable si `accion_afirmacion` contie
 | `no_verificado` | Registrado con una sola fuente aún no contrastada |
 | `sugerido_por_preverix` | Generado por el sistema; se muestra SIEMPRE distinto de un hecho |
 | `parcial` | Respaldo incompleto, con vacío declarado |
-| `historico` | Versión anterior de una afirmación corregida |
+| `historico` | Estado de evidencia histórica; no indica el ciclo técnico de la versión, que se registra en `estado_version` |
 | `sin_evidencia` | Celda de matriz sin afirmación registrada; vacío declarado, no inexistencia |
 
-**Vigencia (INV-5):** `vigente`, `historica`, `indeterminada`. D0 también exige presentar «Vigencia pendiente» cuando `fecha_consulta` supera `fecha_dato` por más de 24 meses. La correspondencia de esta etiqueta con el ENUM existente no está definida; no se debe asignar automáticamente a uno de sus valores hasta que el equipo lo decida.
+**«Vigencia pendiente» (R-13.5, ratificada por el equipo) no es un cuarto estado de vigencia.** Los tres valores del ENUM (`vigente`, `historica`, `indeterminada`) conservan su significado. Regla: se muestra la etiqueta «Vigencia pendiente» junto al valor de vigencia almacenado **si y solo si `CURRENT_DATE - fecha_dato > 24 meses`**, evaluada en cada consulta. No se almacena (no hay columna) ni modifica el ENUM (INV-5). Como `CURRENT_DATE ≥ fecha_consulta ≥ fecha_dato`, esta condición subsume la brecha de captura (`fecha_consulta - fecha_dato > 24 meses`) y además cubre el envejecimiento posterior: un dato capturado fresco (p. ej. `fecha_dato` 2025-01-15, `fecha_consulta` 2025-02-01) recibe la etiqueta en cualquier consulta posterior a 2027-01-15. Un dato ya añejo en captura (p. ej. `fecha_dato` 2024-05-01, `fecha_consulta` 2026-12-01) la recibe desde la primera consulta. `vigencia='historica'` describe la vigencia de la evidencia; el estado técnico de una versión anterior se conserva por separado en `estado_version='historico'` (INV-6). La re-verificación crea una nueva versión con nuevas fechas y conserva intactos los valores de la versión anterior. `fecha_dato` NULL es imposible en datos válidos (INV-4, DDL NOT NULL); una fila con NULL por carga directa se señala como error de integridad, sin etiqueta.
 
 ### Cobertura de invariantes por el modelo
 
@@ -854,8 +987,8 @@ Cada acción del plan solo se considera accionable si `accion_afirmacion` contie
 | INV-2 | `cargo.titulo_original`, `cargo.idioma`, `cargo.titulo_traduccion` en campos separados |
 | INV-3 | `cargo` sin `persona_id` embebida; `persona` sin `cargo_id`; `vinculo` conecta organización, persona y cargo (cargo opcional, fechas opcionales) con su propia fuente |
 | INV-4 | `fuente.fecha_dato DATE NOT NULL` y `fuente.fecha_consulta DATE NOT NULL`, campos distintos |
-| INV-5 | ENUM de 7 estados y 3 vigencias en `afirmacion` y `afirmacion_version`; render distinto para `sugerido_por_preverix` |
-| INV-6 | Tablas de versión (`expediente_version`, `afirmacion_version`) y `expediente_decision` de solo-anexar |
+| INV-5 | ENUM de 7 estados y 3 vigencias en afirmación y snapshot; `estado_version` separado de la vigencia de evidencia; render distinto para `sugerido_por_preverix` |
+| INV-6 | Versiones consecutivas, snapshot vigente coincidente con el padre, transición controlada a histórico, contenido histórico inmutable y `expediente_decision` de solo-anexar |
 | INV-7 | El texto viaja como dato en el prompt; el esquema validador no ejecuta contenido; sin código que interprete instrucciones del texto |
 | INV-8 | `persona` sin columnas de correo/teléfono para ningún tipo; CHECK condicionales `chk_demo` (`es_simulada = FALSE OR (prefijo 'DEMO-' y nombre_ficticio no nulo)`) y `chk_publica` (`es_simulada = TRUE OR (prefijo 'PUB-', nombre_publicado y fuente_id no nulos)`) validan cada tipo sin excluir al otro; prefijo `DEMO-` obligatorio para simuladas |
 
@@ -923,7 +1056,7 @@ Una propiedad es una característica que debe cumplirse en todas las ejecuciones
 | Situación | Comportamiento del sistema |
 |---|---|
 | Falta `fecha_dato` o `fecha_consulta` | El registro de fuente se rechaza; ambas fechas son obligatorias (INV-4, R-06) |
-| Han pasado más de 24 meses entre `fecha_dato` y `fecha_consulta` | Se muestra «Vigencia pendiente»; no se asigna un valor ENUM hasta resolver el mapeo pendiente (R-13.5) |
+| `CURRENT_DATE - fecha_dato > 24 meses` en consulta | Se muestra la etiqueta «Vigencia pendiente» junto al valor de vigencia almacenado, evaluada en consulta con `CURRENT_DATE - fecha_dato > 24 meses`; el valor interno no cambia (INV-5) |
 | Afirmación sin URL de fuente asociada | Rechazo con motivo registrado y sin cambios en la base (INV-1, R-01) |
 | URL de afirmación no asociada a una fuente registrada | Bloqueo del guardado (INV-1, R-01) |
 | Afirmación sin `texto_literal` o con cita no presente en el texto fuente | Rechazo descriptivo sin guardar (anti-invención, R-01, R-04) |
@@ -937,7 +1070,7 @@ Una propiedad es una característica que debe cumplirse en todas las ejecuciones
 | MCP recibe solicitud de escritura | Rechazo con mensaje "Servidor MCP de solo lectura: operación de escritura no permitida" (R-13.2) |
 | Afirmación con estado de evidencia o vigencia inválidos | El auditor la señala como error de integridad; no se elimina (R-13.3) |
 | Corrección de una afirmación o edición de la ficha | Se crea nueva versión; la anterior pasa a `historico` (INV-6) |
-| Celda de matriz sin datos | Se muestra "vacío declarado"; la auditoría cubre las nueve celdas y no afirma inexistencia del dato (R-08) |
+| Celda sin evidencia y búsqueda incompleta | Se muestra `pendiente`; solo se muestra `vacio_declarado` tras completar la búsqueda. La auditoría cubre las nueve celdas sin afirmar inexistencia (R-08) |
 | Falta de acceso o presupuesto para completar una consulta | Se publica el resultado parcial con la causa declarada en `resultado_parcial` (R-13.4); la exportación incluye los vacíos sin declarar exhaustividad |
 | El flujo n8n intenta un envío automático (correo/mensaje) | Se bloquea el nodo y se registra el intento en `plan_accion_bloqueo` (R-14.3); los pasos de contacto se describen como acciones manuales (R-14.2) |
 | Fuente sin autoridad de compra declarada | El mapa se abstiene de suponerla por jerarquía y muestra la limitación (R-11.3) |
@@ -947,7 +1080,7 @@ Una propiedad es una característica que debe cumplirse en todas las ejecuciones
 Enfoque doble: pruebas de propiedades (PBT) para la lógica pura y pruebas de ejemplo/integración para los componentes externos. Biblioteca PBT sugerida para la lógica de validación en PHP: **Eris** (property-based testing para PHPUnit), mínimo 100 iteraciones por propiedad. Para el MCP en Python: **Hypothesis**.
 
 - **Propiedades (PBT, Eris/Hypothesis, ≥100 iteraciones)**: Properties 1-11 de este documento, sobre guardado condicionado por fuente, versionado, estados, serialización, ambas fechas obligatorias, privacidad, separación de entidades, texto no confiable, cita verificable, orígenes independientes y respaldo mínimo de acciones. Cada test se etiqueta: **Feature: preverix-pmv, Property N: texto**.
-- **Ejemplos (PHPUnit)**: creación de expediente R00, avance a R01 sujeto al criterio documentado, rechazo de fuente sin cualquiera de las dos fechas, fechas a ambos lados del umbral de 24 meses, rechazo de escritura en MCP y bloqueo de envío en n8n.
+- **Ejemplos (PHPUnit)**: creación de expediente R00, avance a R01 sujeto al criterio documentado, rechazo de fuente sin cualquiera de las dos fechas, consultas a ambos lados del umbral de 24 meses (`CURRENT_DATE - fecha_dato`), rechazo de escritura en MCP y bloqueo de envío en n8n.
 - **Integración (1-3 ejemplos)**: llamada real a la API de Gemini con texto fuente limpio y con texto con instrucciones embebidas (verificar que no se obedecen); auditoría completa vía MCP; generación y exportación de un plan con referencias a fuentes.
 - **Smoke**: el servidor MCP arranca exponiendo las herramientas de lectura aprobadas por el ADR vigente; la app PHP levanta sobre XAMPP.
 - **Casos límite**: texto fuente vacío, JSON con campos faltantes, persona demo sin prefijo DEMO-, persona pública sin fuente registrada o sin prefijo PUB-, afirmación con `estado_evidencia` fuera del ENUM.

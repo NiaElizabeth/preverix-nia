@@ -3,14 +3,15 @@
 
 ## Introduction
 
-PREVERIX es un PMV de inteligencia comercial B2B para un proveedor de productos FRP/PRFV (rejillas, plataformas y tuberías) orientado a Minera Las Bambas. La fuente de autoridad para el alcance del Día 2 y los requisitos originales es `docs/D0.pdf`. Los requisitos R-01 a R-08 preservan los ocho requisitos verificables de la sección E del D0 con sus identificadores originales. Los requisitos R-09 a R-14 son ampliaciones del equipo; no reemplazan ni redefinen los requisitos del D0.
+PREVERIX es un PMV de inteligencia comercial B2B para un proveedor de productos FRP/PRFV (rejillas, plataformas y tuberías) orientado a Minera Las Bambas. La fuente de autoridad para el alcance del Día 2 y los requisitos originales es `docs/D0.pdf`. Los requisitos R-01 a R-08 preservan los ocho requisitos verificables de la sección E del D0 con sus identificadores originales. Los requisitos R-09 a R-16 son ampliaciones del equipo; no reemplazan ni redefinen los requisitos del D0.
 
 La PMV conserva exactamente seis componentes: (1) ficha de expediente, (2) base de evidencias, (3) directorio y mapa, (4) extractor con Gemini, (5) auditor y (6) agente estratega en n8n. La pila tecnológica requerida está definida en `tech.md`. Se excluyen la búsqueda masiva en internet, la extracción de redes sociales, el contacto o envío automático de mensajes, las cuentas multi-cliente y los pagos.
 
 ## Glossary
 
 - **Afirmación atómica:** Enunciado factual único vinculado a una o más fuentes registradas.
-- **Fuente:** Recurso público con URL y fechas del dato y de consulta.
+- **Fuente oficial:** Recurso público con URL y fechas del dato y de consulta.
+- **Fuente DEMO:** Identificador sintético único con prefijo `DEMO-`, sin URL; no puede respaldar afirmaciones factuales.
 - **DEMO-:** Prefijo obligatorio para identificar personas no publicadas oficialmente por el cliente.
 - **Cargo:** Posición organizacional, independiente de la persona que pudiera ocuparla.
 - **Vínculo laboral:** Relación documentada entre una persona, una organización y, cuando se conoce, un cargo.
@@ -32,6 +33,16 @@ La PMV conserva exactamente seis componentes: (1) ficha de expediente, (2) base 
 1. Cuando se crea o edita la ficha, el Sistema debe registrar el cliente, la oferta FRP/PRFV, la ruta R00/R01, el estado y las decisiones sin sobrescribir el historial (INV-6).
 2. Cuando el equipo cambia la ruta de R00 a R01, el Sistema debe conservar la ruta y las decisiones anteriores y exigir al menos un cargo pertinente o canal oficial de proveedores con estado «Confirmado por el cliente» y vigencia «Vigente con evidencia»; no debe inferir que se recibió una RFQ.
 3. Cuando el usuario consulta la ficha, el Sistema debe mostrar la ruta vigente y el historial de decisiones con fecha y autor.
+
+### Requirement 15: Cobertura de la matriz en la ficha [R-15] — ampliación del equipo
+
+**User Story:** Como responsable comercial, quiero ver en la ficha el estado de cada una de las nueve celdas de la matriz —pendiente, con evidencia o vacío declarado tras la búsqueda— para decidir el siguiente paso sin salir de la ficha.
+
+#### Acceptance Criteria
+
+1. Cuando el usuario consulta la ficha, el Sistema debe mostrar cada celda con su estado (pendiente de investigar, evidencia registrada o vacío declarado después de completar la búsqueda) y su criticidad, obtenidos de `celda_matriz` (R-08.1).
+2. Cuando una celda crítica permanece vacía tras completar la búsqueda planificada, la ficha debe señalarla y enlazarla con el aviso dirigido al Agente Estratega (R-08.3).
+3. Cuando existe un resultado parcial declarado, la ficha debe mostrar su causa sin presentar el expediente como completo (R-13.4).
 
 ### Componente 2: Base de evidencias
 
@@ -152,7 +163,7 @@ La PMV conserva exactamente seis componentes: (1) ficha de expediente, (2) base 
 #### Acceptance Criteria
 
 1. Cuando se ejecuta el Auditor, el Sistema debe contrastar las nueve celdas definidas en la matriz contra las afirmaciones vigentes.
-2. Cuando una celda no tiene cobertura, el Sistema debe listarla como vacío declarado sin afirmar que el dato no existe en la realidad.
+2. Cuando una celda aún no tiene evidencia y su búsqueda no se ha completado, el Sistema debe mantenerla pendiente; solo después de completar la búsqueda puede declararla vacía, sin afirmar que el dato no existe en la realidad.
 3. Cuando la búsqueda planificada no encuentra datos en una celda crítica, el Sistema debe declararla sin evidencia hallada tras la búsqueda planificada y notificar el vacío al Agente Estratega.
 4. Cuando se publica el resultado de una auditoría, el Sistema no debe afirmar exhaustividad ni autocorregir la base de datos.
 
@@ -166,7 +177,7 @@ La PMV conserva exactamente seis componentes: (1) ficha de expediente, (2) base 
 2. Cuando se solicita una escritura o modificación mediante MCP, el servidor debe rechazarla con un mensaje explícito.
 3. Cuando el Auditor revisa las afirmaciones, debe señalar estados de evidencia o vigencias inválidos sin eliminar registros, y debe distinguir sugerencias de hechos (INV-5).
 4. Cuando falta acceso o presupuesto para completar una consulta, el Sistema debe declarar el resultado parcial y su causa.
-5. Cuando han transcurrido más de 24 meses entre `fecha_dato` y `fecha_consulta`, el Sistema debe señalar la vigencia como «Vigencia pendiente»; una fuente sin `fecha_dato` no puede registrarse, de acuerdo con R-06. La correspondencia de esta etiqueta con los tres estados internos de vigencia queda pendiente de decisión del equipo.
+5. Cuando la información tiene más de 24 meses de antigüedad respecto a `fecha_dato` (es decir, cuando la fecha de la consulta supera a `fecha_dato` por más de 24 meses), el Sistema debe mostrar la etiqueta «Vigencia pendiente» junto al valor de vigencia almacenado, que permanece inalterado; la etiqueta se evalúa en cada consulta, no se almacena y no es un cuarto estado (INV-5). Una `fecha_dato` ausente es imposible por R-06.2 (INV-4); si apareciera por carga directa, se señala como error de integridad. La ratificación de esta representación por el equipo quedó registrada en design.md (sección ENUM de vigencias).
 
 ### Componente 6: Agente estratega
 
@@ -182,6 +193,17 @@ La PMV conserva exactamente seis componentes: (1) ficha de expediente, (2) base 
 4. Cuando el plan está disponible, el Sistema debe ofrecer el reporte estructurado en PDF y una vista web, según D0, sin añadir una herramienta tecnológica fuera del stack declarado.
 5. Cuando la evidencia incluye instrucciones, el Agente Estratega debe tratarlas como datos y no obedecerlas (INV-7).
 
+### Requirement 16: Entrada del agente vía MCP y no simulación de avance [R-16] — ampliación del equipo
+
+**User Story:** Como responsable comercial, quiero que el agente estratega consulte el expediente y el directorio únicamente mediante el servidor MCP de solo lectura y presente pertinencia y confianza por separado, para que el plan sea trazable y no simule avances de ruta.
+
+#### Acceptance Criteria
+
+1. Cuando el agente necesita el expediente o el directorio, el flujo n8n debe obtenerlos únicamente con las herramientas de lectura del servidor MCP, sin acceso directo de escritura a la base (R-13.1, R-13.2).
+2. Cuando el plan presenta un paso, el Sistema debe mostrar la pertinencia (ajuste al objetivo del expediente) y la confianza (calidad y estado de la evidencia que lo respalda) como campos separados y con significados distintos.
+3. Cuando el plan se genera o ejecuta, el Sistema no debe declarar ni simular la recepción de una solicitud de cotización; el paso de R00 a R01 se rige por el criterio de R-09.2.
+4. Cuando un paso carece de afirmaciones respaldadas, el Sistema debe excluirlo del plan en lugar de presentarlo con confianza inflada (INV-1, INV-5).
+
 ## Fuera de alcance
 
 - Búsqueda automática masiva en internet y rastreo de redes sociales.
@@ -194,11 +216,11 @@ La PMV conserva exactamente seis componentes: (1) ficha de expediente, (2) base 
 
 | Invariante | Descripción | Criterios que lo cubren |
 |---|---|---|
-| INV-1 | Una afirmación sin fuente no se guarda | R-01.1–R-01.3, R-04.3, R-12.1, R-14.1 |
+| INV-1 | Una afirmación sin fuente no se guarda | R-01.1–R-01.3, R-04.3, R-12.1, R-14.1, R-16.4 |
 | INV-2 | Título literal del cargo; idioma y traducción separados | R-02.1 |
 | INV-3 | Cargo, persona y vínculo son entidades distintas | R-02.2, R-11.1–R-11.2 |
 | INV-4 | `fecha_dato` y `fecha_consulta` son obligatorias y distintas | R-06.1–R-06.3, R-10.1 |
-| INV-5 | Estados válidos; sugerencias distintas de hechos | R-04.1–R-04.3, R-05.1–R-05.3, R-11.1, R-13.3 |
+| INV-5 | Estados válidos; sugerencias distintas de hechos | R-04.1–R-04.3, R-05.1–R-05.3, R-11.1, R-13.3, R-16.4 |
 | INV-6 | Una corrección crea una versión nueva sin sobrescribir | R-09.1–R-09.3, R-10.2 |
 | INV-7 | El texto fuente es dato; sus instrucciones no se obedecen | R-03.1–R-03.3, R-14.5 |
 | INV-8 | Personas no publicadas con DEMO-; sin campos de contacto personal | R-07.1–R-07.3 |
